@@ -55,3 +55,10 @@ def test_stage_output_paths():
     assert paths.decision_table_path("clip", "A") == paths.eval_dir() / "decisions_clip__A.md"
     assert paths.windows_dir("clip") == paths.cache_dir("clip") / "windows"
     assert paths.windows_dir("clip", "A") == paths.cache_dir("clip", "A") / "windows"
+
+
+def test_render_and_review_paths():
+    assert paths.render_path("clip") == paths.render_dir() / "clip.mp4"
+    assert paths.render_path("clip", "A") == paths.render_dir() / "clip__A.mp4"
+    assert paths.review_dir("clip") == paths.outputs_dir() / "review" / "clip"
+    assert paths.review_dir("clip", "A") == paths.outputs_dir() / "review" / "clip__A"

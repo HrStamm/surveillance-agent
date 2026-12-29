@@ -62,6 +62,17 @@ def fit_footer(text: str) -> Font:
     return fit_font(text, SANS, "Regular", theme.FOOTER_PX, theme.FOOTER_MIN_PX, theme.FOOTER.w)
 
 
+def footer_lines(text: str) -> list[str]:
+    """One line while it stays readable, else the last part (the latency) goes on its own line.
+
+    The first line keeps its place either way, so nothing jumps when the latency appears.
+    """
+    head, separator, tail = text.rpartition(" · ")
+    if not separator or fit_footer(text).size >= theme.FOOTER_WRAP_PX:
+        return [text]
+    return [head, tail]
+
+
 def fmt_clock(seconds: float) -> str:
     minutes, rest = divmod(round(seconds), 60)
     return f"{minutes}:{rest:02d}"
@@ -134,15 +145,15 @@ class Hud:
         self._risk(canvas, s, color, dt)
         self._cues(canvas, s)
         self._timeline(canvas, s, color)
-        font = fit_footer(s.footer)
-        blit_text(
-            canvas,
-            (theme.CANVAS_W / 2, theme.FOOTER.cy),
-            s.footer,
-            font,
-            theme.TEXT_DIM,
-            "mm",
-        )
+        for i, line in enumerate(footer_lines(s.footer)):
+            blit_text(
+                canvas,
+                (theme.CANVAS_W / 2, theme.FOOTER.cy + i * theme.FOOTER_LINE_H),
+                line,
+                fit_footer(line),
+                theme.TEXT_DIM,
+                "mm",
+            )
         self.debug["footer"] = s.footer
 
     def _build_static(self, s: HudState) -> np.ndarray:
@@ -245,9 +256,14 @@ class Hud:
         ):
             self._confidence, self._confidence_since = s.confidence, s.t
 
-        alpha = min(1.0, (self._frame - self._fade_frame + 1) / (self.cfg.crossfade_frames + 1))
-        # squared, so two strings are never both strong enough to read as one garbled line
-        for activity, opacity in ((self._previous, (1 - alpha) ** 2), (self._activity, alpha**2)):
+        # The old line fades out over the first half, then the new one in: they never overlap.
+        step = self._frame - self._fade_frame + 1
+        half = self.cfg.crossfade_frames / 2
+        out = max(0.0, 1 - step / half) if half else 0.0
+        lead = half if self._previous is not None else 0.0
+        fade_in = min(1.0, max(0.0, (step - lead) / half)) if half else 1.0
+        self.debug["activity_opacity"] = (out if self._previous is not None else 0.0, fade_in)
+        for activity, opacity in ((self._previous, out), (self._activity, fade_in)):
             if activity is None:
                 continue
             text = activity_text(activity, self.lang)
@@ -261,16 +277,20 @@ class Hud:
             )
 
         value = NO_VALUE if self._confidence is None else fmt_percent(self._confidence, self.lang)
-        blit_text(
-            canvas,
-            (theme.STATUS.x1, theme.STATUS.y1 - 28),
-            value,
-            load_font(MONO, "Medium", theme.CONF_VALUE_PX),
-            theme.TEXT,
-            "rm",
-        )
+        self._confidence_value(canvas, value)
         self.debug["activity"] = self._activity
         self.debug["confidence"] = value
+
+    def _confidence_value(self, canvas: np.ndarray, value: str) -> None:
+        """Right-aligned. The mono space before "%" is a digit wide, so a quarter digit is used."""
+        font = load_font(MONO, "Medium", theme.CONF_VALUE_PX)
+        x = float(theme.STATUS.x1)
+        y = theme.STATUS.y1 - 28
+        number, space, sign = value.partition(" ")
+        if space:
+            blit_text(canvas, (x, y), sign, font, theme.TEXT, "rm")
+            x -= font.getlength(sign) + font.getlength("0") / 4
+        blit_text(canvas, (x, y), number, font, theme.TEXT, "rm")
 
     def _risk(self, canvas: np.ndarray, s: HudState, color: theme.RGB, dt: float) -> None:
         self._meter += (s.risk_score - self._meter) * (1 - math.exp(-dt / self.cfg.ease_tau_s))

@@ -312,3 +312,59 @@ def test_cues_command(manifest_file: Path) -> None:
     result = runner.invoke(cli.app, ["cues", "--manifest", str(manifest_file)])
     assert result.exit_code == 1, result.output
     assert "skipped" in result.output and "doorwatch ingest" in result.output
+
+
+@pytest.mark.parametrize(("ok", "code"), [(True, 0), (False, 1)])
+def test_render(monkeypatch: pytest.MonkeyPatch, manifest_file: Path, ok: bool, code: int) -> None:
+    from doorwatch.render import stage
+
+    seen: list[tuple[str, str | None, bool]] = []
+
+    def fake_render(clip, cfg, *, variant=None, tag=None, force=False):
+        seen.append((clip.id, variant, force))
+        return stage.RenderSummary(
+            clip_id=clip.id,
+            variant=variant,
+            n_frames=90,
+            seconds=3.0,
+            fps=30,
+            path=paths.render_path(clip.id, variant),
+        )
+
+    def fake_check(path):
+        return stage.VideoCheck(
+            path=path,
+            width=1080,
+            height=1350,
+            codec="h264",
+            pix_fmt="yuv420p",
+            fps=30,
+            has_audio=False,
+            ok=ok,
+        )
+
+    def fake_review(clip, cfg, *, variant=None):
+        sheet = paths.review_dir(clip.id, variant) / "sheet.jpg"
+        return stage.ReviewFrames(frames=[], sheet=sheet, small=sheet)
+
+    monkeypatch.setattr(stage, "run_render", fake_render)
+    monkeypatch.setattr(stage, "verify_video", fake_check)
+    monkeypatch.setattr(stage, "write_review_frames", fake_review)
+    args = ["render", "--manifest", str(manifest_file), "--variant", "x", "--force"]
+    result = runner.invoke(cli.app, args)  # default split is dev
+    assert result.exit_code == code, result.output
+    assert "1080x1350 h264 yuv420p 30fps" in result.output.replace("\n", " ")
+    assert ("FAIL" in result.output) is not ok
+    assert "sheet.jpg" not in result.output
+    assert seen == [("a", "x", True)]
+
+    # holdout clips are not guarded: drawing cached states is always allowed
+    reviewed = runner.invoke(cli.app, [*args, "--split", "all", "--review"])
+    assert reviewed.exit_code == code, reviewed.output
+    assert "review sheet" in reviewed.output and [c for c, *_ in seen[1:]] == ["a", "b"]
+
+
+def test_render_skips_a_clip_without_states(manifest_file: Path) -> None:
+    result = runner.invoke(cli.app, ["render", "--manifest", str(manifest_file)])
+    assert result.exit_code == 1, result.output
+    assert "skipped" in result.output and "doorwatch fuse" in result.output

@@ -98,6 +98,8 @@ TIME_PX = 22
 PLAYHEAD_W = 3
 FOOTER_PX = 24
 FOOTER_MIN_PX = 14
+FOOTER_WRAP_PX = 22  # a line that would need smaller type is split in two
+FOOTER_LINE_H = 30
 
 # On the video
 GLOW_SIGMA = 6.0
@@ -110,6 +112,7 @@ BRACKET_LEN = 30
 BRACKET_W = 3
 TRACK_TAG_PX = 22
 ZONE_FILL = 0.12
+ZONE_LINE_ALPHA = 0.7
 VIGNETTE_STRENGTH = 0.28
 BANNER_H = 64
 BANNER_PX = 34

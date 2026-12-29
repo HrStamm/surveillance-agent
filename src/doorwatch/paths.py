@@ -110,8 +110,13 @@ def render_dir() -> Path:
     return outputs_dir() / "render"
 
 
-def render_path(clip_id: str) -> Path:
-    return render_dir() / f"{clip_id}.mp4"
+def render_path(clip_id: str, variant: str | None = None) -> Path:
+    name = f"{clip_id}__{variant}" if variant else clip_id
+    return render_dir() / f"{name}.mp4"
+
+
+def review_dir(clip_id: str, variant: str | None = None) -> Path:
+    return outputs_dir() / "review" / (f"{clip_id}__{variant}" if variant else clip_id)
 
 
 def eval_dir() -> Path:

@@ -149,7 +149,10 @@ class VideoOverlay:
             mask = np.zeros(image.shape[:2], np.uint8)
             cv2.fillPoly(mask, [polygon], round(255 * theme.ZONE_FILL), cv2.LINE_AA)
             blend_mask(image, mask, fill)
-        cv2.polylines(image, [polygon], True, theme.LINE, 2, cv2.LINE_AA)
+        outline = np.zeros(image.shape[:2], np.uint8)
+        alpha = round(255 * theme.ZONE_LINE_ALPHA)
+        cv2.polylines(outline, [polygon], True, alpha, 2, cv2.LINE_AA)
+        blend_mask(image, outline, theme.TEXT_DIM)
 
     def _draw_trails(
         self,
@@ -201,17 +204,18 @@ class VideoOverlay:
                     theme.LINE_WIDTH_MAX,
                 )
             )
-            segments = [
-                (points[a], points[b]) for a, b in COCO17_EDGES if a in points and b in points
-            ]
+            edges_drawn = [(a, b) for a, b in COCO17_EDGES if a in points and b in points]
+            segments = [(points[a], points[b]) for a, b in edges_drawn]
+            linked = {joint for edge in edges_drawn for joint in edge}
             if _NOSE in points and all(s in points for s in _SHOULDERS):
                 left, right = (points[s] for s in _SHOULDERS)
                 neck = (round((left[0] + right[0]) / 2), round((left[1] + right[1]) / 2))
                 segments.append((points[_NOSE], neck))
+                linked.add(_NOSE)
             for a, b in segments:
                 cv2.line(edges, a, b, value, width, cv2.LINE_AA)
-            for point in points.values():
-                cv2.circle(dots, point, width, value, -1, cv2.LINE_AA)
+            for joint in linked:
+                cv2.circle(dots, points[joint], width, value, -1, cv2.LINE_AA)
         _add_glow(image, edges, color)
         blend_mask(image, edges, color)
         blend_mask(image, dots, theme.WHITE)

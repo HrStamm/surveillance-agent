@@ -17,7 +17,13 @@ from doorwatch.render.compositor import (
     iter_composited,
     source_index,
 )
-from doorwatch.render.hud import chip_width, cue_chip_width, fit_activity, fit_footer
+from doorwatch.render.hud import (
+    chip_width,
+    cue_chip_width,
+    fit_activity,
+    fit_footer,
+    footer_lines,
+)
 from doorwatch.render.overlays import AlertInfo, VideoOverlay, fit_banner
 from doorwatch.render.text import MONO, SANS, load_font, measure
 from doorwatch.schemas import Activity, CueName, FramePerception, FrameState, State
@@ -157,6 +163,15 @@ def test_every_string_fits_its_box(lang):
     assert measure(long_footer, fit_footer(long_footer))[0] <= theme.FOOTER.w
 
 
+def test_long_footer_wraps_instead_of_shrinking():
+    footer = FooterInfo("RF-DETR Keypoint preview (rfdetr 1.14.2)", "gemma4:e4b", True)
+    without = footer_text(footer, None, "da")
+    lines = footer_lines(footer_text(footer, 3.5, "da"))
+    assert footer_lines(without) == [without] == lines[:1]
+    assert lines[1].startswith("svartid 3,5 s")
+    assert all(fit_footer(line).size >= theme.FOOTER_WRAP_PX for line in lines)
+
+
 def test_fonts_have_danish_glyphs():
     for family, weight in [(SANS, "Regular"), (SANS, "Bold"), (MONO, "Regular"), (MONO, "Bold")]:
         font = load_font(family, weight, 40)
@@ -287,6 +302,36 @@ def test_activity_line_holds(inputs, frames, cfg):
     assert changes
     min_gap = cfg.render.activity_min_hold_s * cfg.render.fps
     assert all(b - a >= min_gap for a, b in zip(changes, changes[1:], strict=False))
+
+
+def test_activity_lines_never_overlap(inputs, frames, cfg):
+    out = _render(inputs, frames, cfg, 90)
+    pairs = [debug["activity_opacity"] for _, debug in out]
+    assert all(old == 0 or new == 0 for old, new in pairs)
+    assert any(old > 0 for old, _ in pairs) and any(0 < new < 1 for _, new in pairs)
+
+
+def test_percent_sign_sits_closer_to_the_number(inputs, frames, cfg):
+    def ink_columns(lang: str) -> np.ndarray:
+        render = cfg.render.model_copy(update={"lang": lang})
+        compositor = Compositor(inputs, render)
+        for j in range(32):
+            frame = compositor.compose(j, frames[source_index(j, 30, SRC_FPS)])
+        area = frame[theme.STATUS.y0 + 40 : theme.STATUS.y1, theme.STATUS.x1 - 200 :]
+        return np.flatnonzero((area[..., 0] > 128).any(axis=0))
+
+    digit = load_font(MONO, "Medium", theme.CONF_VALUE_PX).getlength("0")
+    assert np.diff(ink_columns("da")).max() < 0.8 * digit
+
+
+def test_only_joints_on_a_drawn_edge_get_a_dot(make_person, standing_kpts):
+    person = make_person(0, standing_kpts(320, 340, 260))
+    kpts = [(x, y, 0.9 if i in (3, 5, 7) else 0.1) for i, (x, y, _) in enumerate(person.kpts)]
+    image = _overlay_on_black(person.model_copy(update={"kpts": kpts}))
+    ear_x, ear_y, _ = kpts[3]
+    shoulder_x, shoulder_y, _ = kpts[5]
+    assert image[round(ear_y), round(ear_x)].max() == 0
+    assert tuple(image[round(shoulder_y), round(shoulder_x)]) == theme.WHITE
 
 
 def test_baked_overlay_has_no_camera_label_or_vignette(inputs, frames, cfg):

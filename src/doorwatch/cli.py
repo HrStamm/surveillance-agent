@@ -564,6 +564,52 @@ def fuse(
     _print_with_skipped(table, skipped)
 
 
+@app.command()
+def render(
+    clips: ClipOption = None,
+    split: SplitOption = Split.DEV,
+    variant: VariantOption = None,
+    force: ForceOption = False,
+    review: Annotated[
+        bool, typer.Option("--review", help="Also write the review frames and sheet.")
+    ] = False,
+    manifest: ManifestOption = None,
+    config: ConfigOption = None,
+    sets: SetOption = None,
+) -> None:
+    """Draw the annotated video of each clip from its cached states."""
+    from doorwatch.render import stage
+
+    cfg, variant = _load_variant(config, sets, variant)
+    # No holdout guard: drawing cached decisions is always allowed (spec 2.1, rule 5).
+    headers = ["clip", "frames", "seconds", "video", "path"]
+    table = _table(*headers, *(["review sheet"] if review else []))
+    skipped: list[str] = []
+    failed = False
+    for clip in _select(_load_clips(manifest), clips, split):
+        try:
+            summary = stage.run_render(clip, cfg, variant=variant, force=force)
+            check = stage.verify_video(summary.path)
+            sheet = [stage.write_review_frames(clip, cfg, variant=variant).sheet] if review else []
+        except (stage.StaleUpstreamError, FileNotFoundError) as exc:
+            skipped.append(str(exc))
+            blanks = ["-"] * (len(table.columns) - 2)
+            table.add_row(Text(clip.id), *blanks, Text("skipped", "red"))
+            continue
+        failed = failed or not check.ok
+        table.add_row(
+            Text(clip.id),
+            str(summary.n_frames),
+            _seconds(summary.seconds),
+            Text(check.describe(), "" if check.ok else "red"),
+            Text(_relative(summary.path)),
+            *(Text(_relative(path)) for path in sheet),
+        )
+    _print_with_skipped(table, skipped)
+    if failed:
+        raise typer.Exit(code=1)
+
+
 def _print_with_skipped(table: Table, skipped: Sequence[str]) -> None:
     """Print the table, then why clips were skipped; exit 1 if any was."""
     console = Console()
