@@ -105,7 +105,7 @@ render:
   cctv_dressing: true           # light vignette on the video (always off for clips with baked-in graphics)
   show_evidence_text: false     # the model's free text is logged, not rendered
   blur_faces: false             # stretch goal S2
-  device_label: null            # for example "en MacBook Pro"; set once doctor has confirmed the machine
+  device_label: "en MacBook Pro"  # used in the end card line "Kører lokalt på ..."; this machine is a MacBook Pro (M5 Pro)
   camera_label: "CAM 01"        # header text, top left
   trail_s: 0.5                  # length of the wrist and ankle motion trails
   activity_min_hold_s: 1.0      # the activity line holds at least this long
