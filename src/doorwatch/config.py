@@ -50,6 +50,8 @@ class PerceptionConfig(_Section):
     batch_size: PositiveInt
     min_keypoint_conf: Unit
     skeleton_min_joints: Annotated[int, Field(ge=1, le=17)]
+    dedup_iou: Unit
+    dedup_containment: Unit
     min_track_age_s: NonNegative
     hold_lost_frames: NonNegativeInt
     motion_downscale_px: PositiveInt

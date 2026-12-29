@@ -3,13 +3,14 @@
 import numpy as np
 import pytest
 
+from doorwatch.config import apply_overrides
 from doorwatch.perception.base import (
     PoseResult,
     make_backend,
     motion_score,
     to_motion_gray,
 )
-from doorwatch.perception.tracking import PoseTracker, skeleton_ok
+from doorwatch.perception.tracking import PoseTracker, skeleton_ok, suppress_duplicates
 
 FPS = 30.0
 # One recognisable keypoint pattern per person, as fractions of its box.
@@ -167,3 +168,62 @@ def test_motion_score():
     assert black.shape == (45, 160) and black.dtype == np.float32
     assert motion_score(None, white) == 0.0
     assert motion_score(black, white) == pytest.approx(1.0)
+
+
+def _boxes_result(boxes: list[list[float]], conf: list[float]) -> PoseResult:
+    """Keypoints are filled with the row's confidence, so attachment can be checked."""
+    n = len(boxes)
+    values = np.array(conf, dtype=np.float32)
+    kpts = np.broadcast_to(values[:, None, None], (n, 17, 2))
+    return PoseResult.create(np.array(boxes), values, kpts, np.ones((n, 17)))
+
+
+@pytest.mark.parametrize(
+    ("boxes", "conf", "kept"),
+    [
+        # Near-identical: the more confident survives.
+        ([[0, 0, 100, 200], [2, 0, 102, 200]], [0.3, 0.6], [1]),
+        # Partial box inside the full one, IoU 0.35.
+        ([[0, 0, 100, 200], [0, 0, 100, 70]], [0.6, 0.5], [0]),
+        # Small box inside a large one, IoU 0.1.
+        ([[0, 0, 100, 200], [0, 0, 50, 40]], [0.6, 0.5], [0, 1]),
+        # Two separate people, in input order although the second is more confident.
+        ([[0, 0, 100, 200], [300, 0, 400, 200]], [0.4, 0.9], [0, 1]),
+    ],
+)
+def test_suppress_duplicates(cfg, boxes, conf, kept):
+    p = cfg.perception
+    out = suppress_duplicates(_boxes_result(boxes, conf), p.dedup_iou, p.dedup_containment)
+    assert np.array_equal(out.xyxy, np.array(boxes, np.float32)[kept])
+    assert np.array_equal(out.det_conf, np.array(conf, np.float32)[kept])
+    assert np.array_equal(out.kpts_xy[:, 0, 0], out.det_conf)
+
+
+def test_suppress_duplicates_empty_and_disabled():
+    assert len(suppress_duplicates(PoseResult.empty(), 0.5, 0.85)) == 0
+    inside = _boxes_result([[0, 0, 100, 200], [0, 0, 100, 140]], [0.6, 0.5])
+    assert len(suppress_duplicates(inside, 1.0, 1.0)) == 2
+
+
+def test_duplicate_detections_do_not_switch_the_display_id(cfg):
+    def display_ids(config) -> set[int]:
+        tracker = PoseTracker(config.perception, FPS)
+        ids = set()
+        for i in range(60):
+            x = 100.0 + i
+            real = [x, 50.0, x + 100.0, 350.0]
+            low = [x, 50.0, x + 100.0, 410.0]
+            high = [x, 42.0, x + 100.0, 342.0]
+            boxes, conf = [real], [0.56]
+            if 20 <= i <= 24:
+                boxes, conf = [real, low, high], [0.56, 0.52, 0.51]
+            elif i > 24:
+                boxes = [low]  # the person's box now matches what was an extra one
+            ids |= {p.track_id for p in tracker.update(_boxes_result(boxes, conf), i)}
+        return ids
+
+    assert display_ids(cfg) == {1}
+    disabled = apply_overrides(
+        cfg, {"perception.dedup_iou": 1.0, "perception.dedup_containment": 1.0}
+    )
+    assert display_ids(disabled) == {1, 2}

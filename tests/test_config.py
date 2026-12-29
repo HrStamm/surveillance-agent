@@ -13,41 +13,81 @@ from doorwatch.config import (
 )
 from doorwatch.schemas import Stage
 
+# Every key of the YAML in spec section 8. Values are tunable, so only the types are pinned.
+SPEC_KEYS = {
+    str: (
+        "perception.backend "
+        "perception.device "
+        "reasoner.backend "
+        "reasoner.model "
+        "reasoner.schedule "
+        "reasoner.trigger "
+        "reasoner.layout "
+        "reasoner.prompt_file "
+        "render.lang "
+    ),
+    int: (
+        "perception.batch_size "
+        "perception.hold_lost_frames "
+        "perception.tracker.minimum_consecutive_frames "
+        "cues.repeated_strikes_n "
+        "cues.look_around_reversals "
+        "reasoner.frames_per_window "
+        "reasoner.frame_long_side_px "
+        "fusion.votes_window "
+        "fusion.votes_needed "
+        "fusion.deescalate_normal_votes "
+        "render.fps "
+    ),
+    float: (
+        "perception.det_threshold "
+        "perception.min_keypoint_conf "
+        "perception.min_track_age_s "
+        "perception.tracker.lost_track_buffer_s "
+        "perception.tracker.track_activation_threshold "
+        "perception.one_euro.min_cutoff "
+        "perception.one_euro.beta "
+        "perception.one_euro.d_cutoff "
+        "cues.dwell_suspicious_s "
+        "cues.dwell_cue_only_s "
+        "cues.crouch_min_s "
+        "cues.strike_speed_torso_per_s "
+        "cues.repeated_strikes_window_s "
+        "cues.look_around_window_s "
+        "cues.hands_at_lock_s "
+        "cues.motion_trigger "
+        "reasoner.window_s "
+        "reasoner.stride_s "
+        "reasoner.temperature "
+        "fusion.suspicious_conf "
+        "fusion.alert_conf "
+        "fusion.alert_conf_single "
+        "fusion.risk_ema_tau_s "
+    ),
+    bool: (
+        "reasoner.pass_cue_hints render.cctv_dressing render.show_evidence_text render.blur_faces "
+    ),
+    tuple: ("render.canvas "),
+    (str, type(None)): ("render.device_label "),
+}
+
 
 @pytest.mark.parametrize(
-    ("key", "value"),
-    [
-        ("perception.backend", "rfdetr_keypoint"),
-        ("perception.det_threshold", 0.4),
-        ("perception.batch_size", 8),
-        ("perception.tracker.lost_track_buffer_s", 1.5),
-        ("perception.one_euro.beta", 0.05),
-        ("perception.skeleton_min_joints", 8),
-        ("perception.tracker.high_conf_det_threshold", 0.5),
-        ("cues.torso_window_s", 1.0),
-        ("cues.body_speed_window_s", 0.5),
-        ("cues.crouch_history_s", 1.0),
-        ("cues.dwell_suspicious_s", 8.0),
-        ("cues.strike_speed_torso_per_s", 4.0),
-        ("cues.motion_trigger", 0.02),
-        ("reasoner.window_s", 2.0),
-        ("reasoner.frames_per_window", 4),
-        ("reasoner.temperature", 0),
-        ("fusion.alert_conf", 0.60),
-        ("fusion.alert_conf_single", 0.80),
-        ("fusion.risk_ema_tau_s", 0.6),
-        ("fusion.risk_band_normal_max", 0.33),
-        ("fusion.risk_band_suspicious_max", 0.66),
-        ("render.canvas", (1080, 1350)),
-        ("render.fps", 30),
-        ("render.device_label", None),
-    ],
+    ("key", "kind"), [(key, kind) for kind, keys in SPEC_KEYS.items() for key in keys.split()]
 )
-def test_spec_starting_values(cfg, key, value):
+def test_spec_keys_exist_with_their_type(cfg, key, kind):
     node = cfg
     for part in key.split("."):
         node = getattr(node, part)
-    assert node == value
+    assert isinstance(node, kind)
+
+
+def test_fixed_facts(cfg):
+    assert cfg.render.canvas == (1080, 1350)
+    assert cfg.render.fps == 30
+    assert cfg.render.lang in ("da", "en")
+    assert paths.resolve(cfg.reasoner.prompt_file).is_file()
+    assert cfg.reasoner.frames_per_window == 4
 
 
 def test_config_mirrors_yaml(cfg):

@@ -23,6 +23,33 @@ class _Track:
     person: Person | None = None  # last reported Person
 
 
+def suppress_duplicates(result: PoseResult, iou_thr: float, containment_thr: float) -> PoseResult:
+    """Drop extra detections of one person, keeping the most confident and the input order.
+
+    Containment is the intersection over the smaller box. A `containment_thr` of 1.0 turns
+    that rule off.
+    """
+    boxes = result.xyxy.astype(np.float64)
+    areas = np.prod(np.clip(boxes[:, 2:] - boxes[:, :2], 0.0, None), axis=1)
+    kept: list[int] = []
+    for i in np.argsort(-result.det_conf, kind="stable"):
+        overlap = np.minimum(boxes[i, 2:], boxes[kept, 2:]) - np.maximum(
+            boxes[i, :2], boxes[kept, :2]
+        )
+        inter = np.prod(np.clip(overlap, 0.0, None), axis=1)
+        iou = inter / np.maximum(areas[i] + areas[kept] - inter, 1e-9)
+        duplicate = iou >= iou_thr
+        if containment_thr < 1.0:
+            containment = inter / np.maximum(np.minimum(areas[i], areas[kept]), 1e-9)
+            duplicate |= (containment >= containment_thr) & (iou >= iou_thr / 2)
+        if not duplicate.any():
+            kept.append(int(i))
+    rows = sorted(kept)
+    return PoseResult(
+        result.xyxy[rows], result.det_conf[rows], result.kpts_xy[rows], result.kpts_conf[rows]
+    )
+
+
 class PoseTracker:
     """Turns per-frame detections into tracked people. Call once per frame, in order."""
 
@@ -41,6 +68,7 @@ class PoseTracker:
         self._next_display_id = 1
 
     def update(self, result: PoseResult, frame_idx: int) -> list[Person]:
+        result = suppress_duplicates(result, self.cfg.dedup_iou, self.cfg.dedup_containment)
         tracked = self._tracker.update(
             sv.Detections(
                 xyxy=result.xyxy.copy(),

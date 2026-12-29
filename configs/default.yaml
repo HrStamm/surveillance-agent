@@ -22,6 +22,8 @@ perception:
   hold_lost_frames: 3           # frames a lost track keeps its last pose (fading) before it disappears
   motion_downscale_px: 160      # frame width used when computing the motion score
   skeleton_min_joints: 8        # joints above min_keypoint_conf for a pose to count as a skeleton (pose coverage)
+  dedup_iou: 0.5                # two detections in one frame that overlap at least this much are one person; the less confident is dropped
+  dedup_containment: 0.85       # also one person when the smaller box lies this much inside the larger and IoU is at least half of dedup_iou
   tracker:
     lost_track_buffer_s: 1.5            # how long ByteTrack remembers a track it lost
     track_activation_threshold: 0.5     # detection confidence needed to start a track
