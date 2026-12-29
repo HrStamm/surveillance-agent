@@ -408,3 +408,159 @@ def test_eval_ablation_passes_the_flag(
     result = runner.invoke(cli.app, args)
     assert seen == [bool(flag)]
     assert "a note" in result.output
+
+
+@pytest.mark.parametrize(("ok", "code"), [(True, 0), (False, 1)])
+def test_final(monkeypatch: pytest.MonkeyPatch, manifest_file: Path, ok: bool, code: int) -> None:
+    from doorwatch.render import final_cut, stage
+
+    seen: list = []
+
+    def fake(cfg, fc, sources, *, stills_dir=None):
+        seen.append((sorted(sources), stills_dir))
+        check = stage.VideoCheck(
+            path=paths.final_video_path(),
+            width=1080,
+            height=1350,
+            codec="h264",
+            pix_fmt="yuv420p",
+            fps=30,
+            has_audio=False,
+            ok=ok,
+        )
+        return final_cut.FinalSummary(
+            segments=[],
+            end_card_lines=["2 klip [x]"],
+            clips=2,
+            alerts=1,
+            false_alarms=0,
+            matches_eval=True,
+            duration_s=14.0,
+            n_frames=420,
+            video=check,
+            first_frame_persons=0,
+            first_frame_provisional=1,
+            output=paths.final_video_path(),
+            poster=paths.poster_path(),
+            stills=[],
+            warnings=["careful"],
+        )
+
+    monkeypatch.setattr(final_cut, "build_final", fake)
+    args = ["final", "--manifest", str(manifest_file)]
+    result = runner.invoke(cli.app, args)
+    assert result.exit_code == code, result.output
+    assert "2 klip [x]" in result.output and "warning: careful" in result.output
+    runner.invoke(cli.app, [*args, "--stills"])
+    assert seen == [(["a", "b"], None), (["a", "b"], paths.stills_dir())]
+
+
+def test_final_refused(monkeypatch: pytest.MonkeyPatch, manifest_file: Path) -> None:
+    from doorwatch.render import final_cut
+
+    def fake(*args, **kwargs):
+        raise final_cut.FinalCutError("segment 1 has no clip_id")
+
+    monkeypatch.setattr(final_cut, "build_final", fake)
+    result = runner.invoke(cli.app, ["final", "--manifest", str(manifest_file)])
+    assert result.exit_code == 1 and "segment 1 has no clip_id" in result.output
+
+
+@pytest.fixture
+def every_stage(monkeypatch: pytest.MonkeyPatch) -> list[tuple[str, str]]:
+    """All runners behind `all` replaced; returns the (stage, clip) calls in order."""
+    from types import SimpleNamespace
+
+    from doorwatch.cues import stage as cues_stage
+    from doorwatch.eval import metrics, report
+    from doorwatch.fusion import stage as fusion_stage
+    from doorwatch.io import ingest
+    from doorwatch.perception import stage as perception_stage
+    from doorwatch.reasoning import base
+    from doorwatch.reasoning import stage as reasoning_stage
+    from doorwatch.render import final_cut, stage
+    from doorwatch.schemas import State
+
+    calls: list[tuple[str, str]] = []
+
+    def runner_for(name: str, **result):
+        def run(clip, cfg, **kwargs):
+            calls.append((name, clip.id))
+            return SimpleNamespace(**result)
+
+        return run
+
+    def fetch_all(sources):
+        calls.append(("fetch", sources[0].id))
+        return [fetch.FetchResult(clip_id=sources[0].id, status="exists", path="x")]
+
+    class Model:
+        def warm_up(self) -> None:
+            calls.append(("warm_up", "-"))
+
+    monkeypatch.setattr(fetch, "fetch_all", fetch_all)
+    monkeypatch.setattr(ingest, "is_cached", lambda clip, cfg: False)
+    monkeypatch.setattr(ingest, "run_ingest", runner_for("ingest"))
+    monkeypatch.setattr(
+        perception_stage, "run_perception", runner_for("perceive", n_frames=1, n_tracks=1)
+    )
+    monkeypatch.setattr(cues_stage, "run_cues", runner_for("cues", cached=False))
+    monkeypatch.setattr(base, "make_reasoner", lambda cfg: Model())
+    monkeypatch.setattr(
+        reasoning_stage, "run_reasoning", runner_for("reason", cached=False, n_model_calls=1)
+    )
+    monkeypatch.setattr(reasoning_stage, "write_decision_table", lambda *a: None)
+    monkeypatch.setattr(
+        reasoning_stage,
+        "record_holdout_run",
+        lambda ids, cfg, **kw: calls.append(("holdout_log", ",".join(ids))),
+    )
+    monkeypatch.setattr(
+        fusion_stage, "run_fusion", runner_for("fuse", cached=False, max_state=State.NORMAL)
+    )
+    monkeypatch.setattr(stage, "run_render", runner_for("render", cached=False, path=Path("v")))
+    monkeypatch.setattr(stage, "verify_video", lambda path: SimpleNamespace(ok=True))
+    monkeypatch.setattr(metrics, "evaluate", lambda manifest, cfg: calls.append(("eval", "-")))
+    monkeypatch.setattr(report, "write_all", lambda *a: [paths.eval_json_path()])
+    storyboard = final_cut.load_final_cut()
+    monkeypatch.setattr(final_cut, "load_final_cut", lambda path=None: storyboard)
+    return calls
+
+
+_STAGES = ["fetch", "ingest", "perceive", "cues", "reason", "fuse", "render"]
+
+
+def test_all(every_stage: list, manifest_file: Path) -> None:
+    result = runner.invoke(cli.app, ["all", "--manifest", str(manifest_file)])
+    assert result.exit_code == 0, result.output
+    expected = [(name, "a") for name in _STAGES]
+    expected.insert(4, ("warm_up", "-"))
+    assert every_stage == [*expected, ("eval", "-")]
+    assert "skipping holdout clips" in result.output and ": b" in result.output
+    assert "final: skipped" in result.output and "render a: done" in result.output
+
+
+def test_all_holdout_run(every_stage: list, manifest_file: Path) -> None:
+    args = ["all", "--manifest", str(manifest_file), "--holdout-run", "--skip-fetch"]
+    result = runner.invoke(cli.app, args)
+    assert result.exit_code == 0, result.output
+    stages = [name for name, _ in every_stage]
+    assert "fetch" not in stages and stages.count("warm_up") == stages.count("holdout_log") == 1
+    assert ("holdout_log", "a,b") in every_stage
+    assert stages.index("holdout_log") < stages.index("reason")
+    assert [c for n, c in every_stage if n == "render"] == ["a", "b"]
+
+
+def test_all_stops_at_the_first_failure(
+    every_stage: list, monkeypatch: pytest.MonkeyPatch, manifest_file: Path
+) -> None:
+    from doorwatch.cues import stage as cues_stage
+
+    def broken(clip, cfg, **kwargs):
+        raise FileNotFoundError("run `doorwatch perceive` first")
+
+    monkeypatch.setattr(cues_stage, "run_cues", broken)
+    result = runner.invoke(cli.app, ["all", "--manifest", str(manifest_file)])
+    assert result.exit_code == 1, result.output
+    assert "cues a: FAILED: run `doorwatch perceive` first" in result.output
+    assert [name for name, _ in every_stage] == ["fetch", "ingest", "perceive"]

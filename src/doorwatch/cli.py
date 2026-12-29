@@ -3,10 +3,11 @@
 import logging
 import shlex
 import sys
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from enum import StrEnum
+from functools import partial
 from pathlib import Path
-from typing import Annotated, Any
+from typing import TYPE_CHECKING, Annotated, Any
 
 import typer
 import yaml
@@ -30,6 +31,10 @@ from doorwatch.io.manifest import (
     load_manifest,
     select_sources,
 )
+
+if TYPE_CHECKING:
+    from doorwatch.reasoning.base import Reasoner
+    from doorwatch.render.final_cut import FinalSummary
 
 app = typer.Typer(
     no_args_is_help=True,
@@ -442,6 +447,25 @@ def cues(
         raise typer.Exit(code=1)
 
 
+def _start_reasoner(
+    manifest: Manifest, sources: Sequence[ClipSource], cfg: Config, variant: str | None
+) -> "Reasoner":
+    """A warmed-up reasoner, with the holdout marker written when holdout clips will be seen."""
+    from doorwatch.reasoning import stage
+    from doorwatch.reasoning.base import make_reasoner
+
+    reasoner = make_reasoner(cfg.reasoner)
+    reasoner.warm_up()
+    if holdout_ids(manifest) & {s.id for s in sources}:
+        stage.record_holdout_run(
+            [s.id for s in sources],
+            cfg,
+            command=shlex.join(["doorwatch", *sys.argv[1:]]),
+            variant=variant,
+        )
+    return reasoner
+
+
 @app.command()
 def reason(
     clips: ClipOption = None,
@@ -487,15 +511,7 @@ def reason(
     skipped: list[str] = []
     written: list[Path] = []
     try:
-        reasoner = make_reasoner(cfg.reasoner)
-        reasoner.warm_up()
-        if holdout_ids(clip_manifest) & {s.id for s in sources}:
-            stage.record_holdout_run(
-                [s.id for s in sources],
-                cfg,
-                command=shlex.join(["doorwatch", *sys.argv[1:]]),
-                variant=variant,
-            )
+        reasoner = _start_reasoner(clip_manifest, sources, cfg, variant)
         for clip in sources:
             try:
                 summary = stage.run_reasoning(
@@ -659,6 +675,201 @@ def evaluate_command(
     if all(clip.outcome == "not_run" for row in result.rows for clip in row.clips):
         console.print(Text("nothing could be evaluated", "red"))
         raise typer.Exit(code=1)
+
+
+def _print_final(summary: "FinalSummary") -> None:
+    console = Console()
+
+    def line(text: str, style: str = "") -> None:
+        console.print(Text(text, style), soft_wrap=True)
+
+    table = _table("clip", "tag", "frames", "shown", "whole clip", "alert s", "outcome")
+    for s in summary.segments:
+        table.add_row(
+            Text(s.clip_id),
+            Text(s.tag),
+            str(s.n_frames),
+            s.max_state_shown.value,
+            s.max_state_whole_clip.value,
+            _seconds(s.alert_t_shown),
+            s.outcome,
+        )
+    console.print(table)
+    line("end card:")
+    for text in summary.end_card_lines:
+        line(f"  {text}")
+    line(
+        f"clips {summary.clips}, alerts {summary.alerts}, false alarms {summary.false_alarms}, "
+        f"matches eval: {'yes' if summary.matches_eval else 'NO'}"
+    )
+    line(
+        f"{summary.duration_s:.2f} s, {summary.n_frames} frames, {summary.video.describe()}",
+        "" if summary.video.ok else "red",
+    )
+    line(
+        f"first frame: {summary.first_frame_persons} skeletons, "
+        f"{summary.first_frame_provisional} provisional"
+    )
+    for warning in summary.warnings:
+        line(f"warning: {warning}", "yellow")
+    for path in (summary.output, summary.poster, *summary.stills, paths.final_json_path()):
+        line(_relative(path))
+
+
+@app.command()
+def final(
+    manifest: ManifestOption = None,
+    config: ConfigOption = None,
+    sets: SetOption = None,
+    final_cut: Annotated[
+        Path | None,
+        typer.Option("--final-cut", help="Storyboard (default: configs/final_cut.yaml)."),
+    ] = None,
+    stills: Annotated[
+        bool, typer.Option("--stills", help="Also write three stills to assets/img.")
+    ] = False,
+) -> None:
+    """Cut the clips of the storyboard and the end card into the final video."""
+    from doorwatch.render import final_cut as cut
+
+    cfg = _load_cfg(config, sets)
+    sources = {s.id: s for s in _select(_load_clips(manifest), None, Split.ALL)}
+    try:
+        summary = cut.build_final(
+            cfg,
+            cut.load_final_cut(final_cut),
+            sources,
+            stills_dir=paths.stills_dir() if stills else None,
+        )
+    except cut.FinalCutError as exc:
+        Console().print(Text(str(exc), "red"), soft_wrap=True)
+        raise typer.Exit(code=1) from exc
+    _print_final(summary)
+    if not summary.video.ok:
+        raise typer.Exit(code=1)
+
+
+def _step(stage: str, clip_id: str, work: Callable[[], str]) -> None:
+    """Run one stage for one clip and print one line; the first failure ends the run."""
+    console = Console()
+    try:
+        detail = work()
+    except Exception as exc:  # whatever fails, say where and stop
+        logging.getLogger(__name__).debug("%s failed", stage, exc_info=True)
+        console.print(Text(f"{stage} {clip_id}: FAILED: {exc}", "red"), soft_wrap=True)
+        raise typer.Exit(code=1) from exc
+    console.print(Text(f"{stage} {clip_id}: {detail}"), soft_wrap=True)
+
+
+def _done(cached: bool) -> str:
+    return "cached" if cached else "done"
+
+
+@app.command("all")
+def run_all(
+    manifest: ManifestOption = None,
+    config: ConfigOption = None,
+    sets: SetOption = None,
+    holdout_run: HoldoutOption = False,
+    force: ForceOption = False,
+    skip_fetch: Annotated[
+        bool, typer.Option("--skip-fetch", help="Do not download missing files.")
+    ] = False,
+) -> None:
+    """Rebuild everything: every stage for each clip, then the evaluation and the final cut."""
+    from doorwatch.cues import stage as cues_stage
+    from doorwatch.eval import metrics, report
+    from doorwatch.fusion import stage as fusion_stage
+    from doorwatch.io import fetch as fetching
+    from doorwatch.io import ingest as ingesting
+    from doorwatch.perception import stage as perception_stage
+    from doorwatch.reasoning import stage as reasoning_stage
+    from doorwatch.render import final_cut as cut
+    from doorwatch.render import stage as render_stage
+
+    cfg = _load_cfg(config, sets)
+    clip_manifest = _load_clips(manifest)
+    every = _select(clip_manifest, None, Split.ALL)
+    sources = _guard_holdout(clip_manifest, every, holdout_run)
+
+    def fetch_step(clip: ClipSource) -> str:
+        result = fetching.fetch_all([clip])[0]
+        if result.status not in ("downloaded", "exists"):
+            raise RuntimeError(f"{result.status} {result.path} {result.detail}".rstrip())
+        return result.status
+
+    def ingest_step(clip: ClipSource) -> str:
+        cached = not force and ingesting.is_cached(clip, cfg)
+        ingesting.run_ingest(clip, cfg, force=force)
+        return _done(cached)
+
+    def perceive_step(clip: ClipSource) -> str:
+        summary = perception_stage.run_perception(clip, cfg, force=force)
+        return f"{summary.n_frames} frames, {summary.n_tracks} tracks"
+
+    def cues_step(clip: ClipSource) -> str:
+        return _done(cues_stage.run_cues(clip, cfg, force=force).cached)
+
+    reasoners: list[Reasoner] = []
+
+    def reason_step(clip: ClipSource) -> str:
+        if not reasoners:  # one warm-up for the run, and one holdout marker
+            reasoners.append(_start_reasoner(clip_manifest, sources, cfg, None))
+        summary = reasoning_stage.run_reasoning(clip, cfg, force=force, reasoner=reasoners[0])
+        reasoning_stage.write_decision_table(clip, cfg, None)
+        return f"{_done(summary.cached)}, {summary.n_model_calls} model calls"
+
+    def fuse_step(clip: ClipSource) -> str:
+        summary = fusion_stage.run_fusion(clip, cfg, force=force)
+        return f"{_done(summary.cached)}, {summary.max_state.value}"
+
+    def render_step(clip: ClipSource) -> str:
+        summary = render_stage.run_render(clip, cfg, force=force)
+        check = render_stage.verify_video(summary.path)
+        if not check.ok:
+            raise RuntimeError(f"video check: {check.describe()}")
+        return f"{_done(summary.cached)}, {_relative(summary.path)}"
+
+    steps: list[tuple[str, Callable[[ClipSource], str]]] = [
+        *([] if skip_fetch else [("fetch", fetch_step)]),
+        ("ingest", ingest_step),
+        ("perceive", perceive_step),
+        ("cues", cues_step),
+        ("reason", reason_step),
+        ("fuse", fuse_step),
+        ("render", render_step),
+    ]
+    for name, work in steps:
+        for clip in sources:
+            _step(name, clip.id, partial(work, clip))
+
+    def eval_step() -> str:
+        result = metrics.evaluate(clip_manifest, cfg)
+        written = report.write_all(result, clip_manifest, cfg)
+        return _relative(written[0])
+
+    _step("eval", "all clips", eval_step)
+
+    storyboard: list[cut.FinalCutConfig] = []
+
+    def load_step() -> str:
+        storyboard.append(cut.load_final_cut())
+        return "storyboard loaded"
+
+    _step("final", "storyboard", load_step)
+    if any(segment.clip_id is None for segment in storyboard[0].segments):
+        Console().print(Text("final: skipped, the storyboard has no clip ids"), soft_wrap=True)
+        return
+
+    def final_step() -> str:
+        summary = cut.build_final(cfg, storyboard[0], {s.id: s for s in every})
+        if not summary.video.ok:
+            raise RuntimeError(f"video check: {summary.video.describe()}")
+        for warning in summary.warnings:
+            Console().print(Text(f"warning: {warning}", "yellow"), soft_wrap=True)
+        return _relative(summary.output)
+
+    _step("final", "video", final_step)
 
 
 def _print_with_skipped(table: Table, skipped: Sequence[str]) -> None:

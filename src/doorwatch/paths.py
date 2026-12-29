@@ -163,3 +163,11 @@ def final_video_path() -> Path:
 
 def poster_path() -> Path:
     return final_dir() / "poster.png"
+
+
+def final_json_path() -> Path:
+    return final_dir() / "final.json"
+
+
+def stills_dir() -> Path:
+    return repo_root() / "assets" / "img"

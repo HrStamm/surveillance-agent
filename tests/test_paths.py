@@ -69,3 +69,8 @@ def test_eval_paths():
     assert paths.results_md_path() == paths.eval_dir() / "results.md"
     assert paths.timeline_plot_path("clip") == paths.eval_dir() / "timeline_clip.png"
     assert paths.timeline_plot_path("clip", "A") == paths.eval_dir() / "timeline_clip__A.png"
+
+
+def test_final_paths():
+    assert paths.final_json_path() == paths.final_dir() / "final.json"
+    assert paths.stills_dir() == paths.repo_root() / "assets" / "img"

@@ -40,6 +40,8 @@ __all__ = [
 ]
 
 _LOCAL_BACKENDS = ("ollama", "rules")
+# Part of the render config hash: bump it when the drawing changes, so cached videos rerun.
+_RENDERER_VERSION = "provisional-1"
 _EXPECTED_FPS = 30.0
 _TILE_W = 360
 _TILE_H = _TILE_W * theme.CANVAS_H // theme.CANVAS_W
@@ -93,6 +95,7 @@ def _config_hash(clip: ClipSource, cfg: Config, tag: str) -> str:
         "baked_overlay": clip.baked_overlay,
         "zones": clip.zones.model_dump(mode="json"),
         "tag": tag,
+        "renderer": _RENDERER_VERSION,
     }
     return cache.combine_hash(config_hash(cfg, Stage.RENDER), cache.hash_obj(drawn))
 
@@ -108,35 +111,23 @@ def _footer(clip_id: str, variant: str | None) -> FooterInfo:
     )
 
 
-def run_render(
-    clip: ClipSource,
-    cfg: Config,
-    *,
-    variant: str | None = None,
-    tag: str | None = None,
-    force: bool = False,
-) -> RenderSummary:
-    """Never runs an earlier stage: stale or missing states raise `StaleUpstreamError`."""
+def require_states(clip: ClipSource, cfg: Config, *, variant: str | None = None) -> None:
+    """Raise `StaleUpstreamError` unless the cached states are current."""
     if not fusion_stage.is_fresh(clip, cfg, variant=variant):
         flag = f" --variant {variant}" if variant else ""
         raise StaleUpstreamError(
             f"{clip.id}: fusion output is missing or stale: "
             f"run `doorwatch fuse --clip {clip.id}{flag}` first"
         )
-    tag = clip.id if tag is None else tag
-    out_path = paths.render_path(clip.id, variant)
-    wanted = _config_hash(clip, cfg, tag)
-    upstream = cache.upstream_hash(clip.id, Stage.FUSION, variant)
-    if not force and cache.is_fresh(
-        clip.id, Stage.RENDER, wanted, upstream, variant=variant, outputs=[out_path]
-    ):
-        meta = cache.read_meta(clip.id, Stage.RENDER, variant)
-        assert meta is not None
-        log.debug("%s: render is cached", clip.id)
-        return RenderSummary.model_validate({**meta.extra, "cached": True})
 
+
+def build_inputs(
+    clip: ClipSource, cfg: Config, *, variant: str | None = None, tag: str
+) -> ClipRenderInputs:
+    """Everything the compositor needs, read from current caches only."""
+    require_states(clip, cfg, variant=variant)
     record = load_ingest(clip.id)
-    inputs = ClipRenderInputs(
+    return ClipRenderInputs(
         clip=clip,
         src_width=record.video.width,
         src_height=record.video.height,
@@ -150,6 +141,31 @@ def run_render(
         min_keypoint_conf=cfg.perception.min_keypoint_conf,
         hold_lost_frames=cfg.perception.hold_lost_frames,
     )
+
+
+def run_render(
+    clip: ClipSource,
+    cfg: Config,
+    *,
+    variant: str | None = None,
+    tag: str | None = None,
+    force: bool = False,
+) -> RenderSummary:
+    """Never runs an earlier stage: stale or missing states raise `StaleUpstreamError`."""
+    require_states(clip, cfg, variant=variant)
+    tag = clip.id if tag is None else tag
+    out_path = paths.render_path(clip.id, variant)
+    wanted = _config_hash(clip, cfg, tag)
+    upstream = cache.upstream_hash(clip.id, Stage.FUSION, variant)
+    if not force and cache.is_fresh(
+        clip.id, Stage.RENDER, wanted, upstream, variant=variant, outputs=[out_path]
+    ):
+        meta = cache.read_meta(clip.id, Stage.RENDER, variant)
+        assert meta is not None
+        log.debug("%s: render is cached", clip.id)
+        return RenderSummary.model_validate({**meta.extra, "cached": True})
+
+    inputs = build_inputs(clip, cfg, variant=variant, tag=tag)
     # An interrupted run must not leave old hashes vouching for a new file.
     paths.stage_meta_path(clip.id, Stage.RENDER, variant).unlink(missing_ok=True)
     render_clip(inputs, video.iter_frames(paths.source_video_path(clip.id)), cfg.render, out_path)

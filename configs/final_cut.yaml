@@ -2,7 +2,8 @@
 #
 # Rules the renderer enforces:
 # - every segment starts at the first frame of its clip and runs at normal speed;
-# - the first frame of the video already shows picture, skeleton and HUD;
+# - the first frame of the video already shows picture and HUD, no fade from black;
+# - only clips with publish_ok: true may be used;
 # - the end card numbers are computed from the segments shown, never typed.
 #
 # The break-in comes first: the first seconds decide whether anyone keeps watching.
@@ -12,7 +13,7 @@ output: outputs/final/doorwatch_4x5.mp4
 poster: outputs/final/poster.png
 fps: 30
 intro_text: null            # stays null unless the owner sets it
-transition_frames: 6        # cross-fade between segments
+transition_frames: 6        # cross-fade between segments and into the end card
 poster_after_alert_s: 0.5   # the poster is the frame this long after the alert
 
 segments:
@@ -23,9 +24,18 @@ segments:
     end_s: 5.0
     tag: "KLIP 2"
 
+# Placeholders: {clips}, {alerts}, {false_alarms} are counted nouns from i18n.py
+# ("2 klip", "1 alarm", "0 falske alarmer"); {device_label} is render.device_label.
+# `when` says when a line is drawn:
+#   always        every time
+#   local_device  only if the reasoner ran locally for every shown clip and device_label is set
+#   staged        only if a shown clip is marked staged
 end_card:
   duration_s: 2.5
   lines:
-    - "{clips} · {alerts} · {false_alarms}"     # for example "2 klip · 1 alarm · 0 falske alarmer"
-    - "Kører lokalt på {device_label}"          # only when the reasoner ran locally and device_label is set
-    - "Proof of concept · iscenesatte optagelser"   # whenever a shown clip is staged
+    - text: "{clips} · {alerts} · {false_alarms}"
+      when: always
+    - text: "Kører lokalt på {device_label}"
+      when: local_device
+    - text: "Proof of concept · iscenesatte optagelser"
+      when: staged

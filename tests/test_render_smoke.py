@@ -24,7 +24,7 @@ from doorwatch.render.hud import (
     fit_footer,
     footer_lines,
 )
-from doorwatch.render.overlays import AlertInfo, VideoOverlay, fit_banner
+from doorwatch.render.overlays import AlertInfo, VideoOverlay, count_skeletons, fit_banner
 from doorwatch.render.text import MONO, SANS, load_font, measure
 from doorwatch.schemas import Activity, CueName, FramePerception, FrameState, State
 
@@ -287,6 +287,37 @@ def test_held_pose_is_fainter_and_weak_joints_are_not_drawn(make_person, standin
     weak = _overlay_on_black(person.model_copy(update={"kpts": kpts}))
     assert tuple(detected[round(y), round(x)]) == theme.WHITE
     assert weak[round(y), round(x)].max() < 100
+
+
+def test_provisional_person_is_faint_untagged_and_not_doubled(make_person, standing_kpts):
+    person = make_person(0, standing_kpts(320, 340, 260))
+    overlay = VideoOverlay(trail_s=0.5, min_keypoint_conf=0.3, hold_lost_frames=10)
+
+    def draw(persons, provisional) -> np.ndarray:
+        return overlay.draw(
+            np.zeros((360, 640, 3), np.uint8),
+            persons,
+            state=State.NORMAL,
+            analysing=False,
+            t=0.0,
+            scale=1.0,
+            zones=NO_ZONES,
+            active_cues=[],
+            alert=None,
+            flash_progress=1.0,
+            provisional=provisional,
+        )
+
+    confirmed, early = draw([person], []), draw([], [person])
+    assert 0 < early.sum() < 0.6 * confirmed.sum()
+    x, y, _ = person.kpts[5]  # left shoulder: a dot in the neutral skeleton, at part opacity
+    assert 80 < early[round(y), round(x)].max() < 220  # a full one is 255
+    corner = (round(person.box_xyxy[1]), round(person.box_xyxy[0]) + 2)  # bracket position
+    assert confirmed[corner].max() > 0 and early[corner].max() == 0
+    assert np.array_equal(draw([person], [person]), confirmed)  # overlaps: skipped
+    other = make_person(0, standing_kpts(100, 340, 260))
+    assert draw([person], [other]).sum() > confirmed.sum()
+    assert count_skeletons([person], [person, other], 0.3, 10) == (1, 1)
 
 
 def test_activity_line_holds(inputs, frames, cfg):

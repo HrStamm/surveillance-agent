@@ -132,6 +132,7 @@ class Compositor:
             alert=self._alert,
             flash_progress=flash,
             origin=self._origin,
+            provisional=inputs.perception[index].provisional,
         )
 
         latencies = [

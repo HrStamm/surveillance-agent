@@ -1,7 +1,7 @@
 """Everything drawn on the camera picture: skeletons, trails, brackets, zone and alert."""
 
 from collections import deque
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 
 import cv2
@@ -20,6 +20,7 @@ _TRAIL_JOINTS = tuple(
 )
 
 Point = tuple[int, int]
+Box = tuple[float, float, float, float]
 
 
 @dataclass(frozen=True)
@@ -44,6 +45,59 @@ def fit_banner(text: str, width: int) -> Font:
 
 def held_opacity(held: int, hold_lost_frames: int) -> float:
     return max(0.0, 1.0 - held / (hold_lost_frames + 1))
+
+
+def visible_joints(
+    person: Person, to_display: Callable[[float, float], Point], min_conf: float
+) -> dict[int, Point]:
+    return {i: to_display(x, y) for i, (x, y, conf) in enumerate(person.kpts) if conf >= min_conf}
+
+
+def skeleton_segments(points: dict[int, Point]) -> tuple[list[tuple[Point, Point]], set[int]]:
+    """The lines to draw between visible joints, and the joints that are on one of them."""
+    edges = [(a, b) for a, b in COCO17_EDGES if a in points and b in points]
+    segments = [(points[a], points[b]) for a, b in edges]
+    linked = {joint for edge in edges for joint in edge}
+    if _NOSE in points and all(s in points for s in _SHOULDERS):
+        left, right = (points[s] for s in _SHOULDERS)
+        neck = (round((left[0] + right[0]) / 2), round((left[1] + right[1]) / 2))
+        segments.append((points[_NOSE], neck))
+        linked.add(_NOSE)
+    return segments, linked
+
+
+def _iou(a: Box, b: Box) -> float:
+    width = min(a[2], b[2]) - max(a[0], b[0])
+    height = min(a[3], b[3]) - max(a[1], b[1])
+    if width <= 0 or height <= 0:
+        return 0.0
+    both = width * height
+    union = (a[2] - a[0]) * (a[3] - a[1]) + (b[2] - b[0]) * (b[3] - b[1]) - both
+    return both / union
+
+
+def unreported(provisional: Sequence[Person], persons: Sequence[Person]) -> list[Person]:
+    """The provisional detections that are not already shown as a reported person."""
+    return [
+        p
+        for p in provisional
+        if all(_iou(p.box_xyxy, q.box_xyxy) <= theme.PROVISIONAL_MAX_IOU for q in persons)
+    ]
+
+
+def count_skeletons(
+    persons: Sequence[Person], provisional: Sequence[Person], min_conf: float, hold: int
+) -> tuple[int, int]:
+    """How many reported and provisional skeletons a frame shows."""
+
+    def drawn(person: Person) -> bool:
+        points = visible_joints(person, lambda x, y: (round(x), round(y)), min_conf)
+        return held_opacity(person.held, hold) > 0 and bool(skeleton_segments(points)[0])
+
+    return (
+        sum(map(drawn, persons)),
+        sum(map(drawn, unreported(provisional, persons))),
+    )
 
 
 def blend_mask(image: np.ndarray, mask: np.ndarray, color: theme.RGB) -> None:
@@ -110,6 +164,7 @@ class VideoOverlay:
         alert: AlertInfo | None,
         flash_progress: float,
         origin: Point = (0, 0),
+        provisional: Sequence[Person] = (),
     ) -> np.ndarray:
         """Return a drawn copy. Source pixel p lands on display pixel `origin + scale * p`."""
         image = frame_rgb_display.copy()
@@ -124,7 +179,16 @@ class VideoOverlay:
                 np.array([to_display(x, y) for x, y in zones.entry], np.int32),
                 color if CueName.IN_ENTRY_ZONE in active_cues else None,
             )
-        joints = [self._visible_joints(p, to_display) for p in persons]
+        early = unreported(provisional, persons)
+        self._draw_skeletons(
+            image,
+            early,
+            [visible_joints(p, to_display, self.min_keypoint_conf) for p in early],
+            scale,
+            theme.NEUTRAL,
+            theme.PROVISIONAL_OPACITY,
+        )
+        joints = [visible_joints(p, to_display, self.min_keypoint_conf) for p in persons]
         self._draw_trails(image, persons, joints, t, color)
         self._draw_skeletons(image, persons, joints, scale, color)
         for person in persons:
@@ -135,13 +199,6 @@ class VideoOverlay:
             self._banner(image, alert.banner_text)
             self._border(image, strength)
         return image
-
-    def _visible_joints(self, person: Person, to_display) -> dict[int, Point]:  # noqa: ANN001
-        return {
-            i: to_display(x, y)
-            for i, (x, y, conf) in enumerate(person.kpts)
-            if conf >= self.min_keypoint_conf
-        }
 
     @staticmethod
     def _zone(image: np.ndarray, polygon: np.ndarray, fill: theme.RGB | None) -> None:
@@ -189,11 +246,12 @@ class VideoOverlay:
         joints: Sequence[dict[int, Point]],
         scale: float,
         color: theme.RGB,
+        opacity: float = 1.0,
     ) -> None:
         edges = np.zeros(image.shape[:2], np.uint8)
         dots = np.zeros(image.shape[:2], np.uint8)
         for person, points in zip(persons, joints, strict=True):
-            value = round(255 * held_opacity(person.held, self.hold_lost_frames))
+            value = round(255 * opacity * held_opacity(person.held, self.hold_lost_frames))
             if not value:
                 continue
             box_h = (person.box_xyxy[3] - person.box_xyxy[1]) * scale
@@ -204,14 +262,7 @@ class VideoOverlay:
                     theme.LINE_WIDTH_MAX,
                 )
             )
-            edges_drawn = [(a, b) for a, b in COCO17_EDGES if a in points and b in points]
-            segments = [(points[a], points[b]) for a, b in edges_drawn]
-            linked = {joint for edge in edges_drawn for joint in edge}
-            if _NOSE in points and all(s in points for s in _SHOULDERS):
-                left, right = (points[s] for s in _SHOULDERS)
-                neck = (round((left[0] + right[0]) / 2), round((left[1] + right[1]) / 2))
-                segments.append((points[_NOSE], neck))
-                linked.add(_NOSE)
+            segments, linked = skeleton_segments(points)
             for a, b in segments:
                 cv2.line(edges, a, b, value, width, cv2.LINE_AA)
             for joint in linked:
