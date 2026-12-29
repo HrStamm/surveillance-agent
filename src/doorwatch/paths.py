@@ -123,6 +123,19 @@ def eval_dir() -> Path:
     return outputs_dir() / "eval"
 
 
+def eval_json_path() -> Path:
+    return eval_dir() / "eval.json"
+
+
+def results_md_path() -> Path:
+    return eval_dir() / "results.md"
+
+
+def timeline_plot_path(clip_id: str, variant: str | None = None) -> Path:
+    suffix = f"__{variant}" if variant else ""
+    return eval_dir() / f"timeline_{clip_id}{suffix}.png"
+
+
 def cue_plot_path(clip_id: str) -> Path:
     return eval_dir() / f"cues_{clip_id}.png"
 

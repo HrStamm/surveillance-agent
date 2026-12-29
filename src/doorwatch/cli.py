@@ -610,6 +610,57 @@ def render(
         raise typer.Exit(code=1)
 
 
+@app.command("eval")
+def evaluate_command(
+    ablation: Annotated[
+        bool, typer.Option("--ablation", help="Run and compare every ablation row.")
+    ] = False,
+    holdout_run: HoldoutOption = False,
+    plots: Annotated[
+        bool, typer.Option("--plots/--no-plots", help="Write the timeline plots.")
+    ] = True,
+    manifest: ManifestOption = None,
+    config: ConfigOption = None,
+    sets: SetOption = None,
+) -> None:
+    """Compare the cached states with what a human expects."""
+    from doorwatch.eval import metrics, report
+
+    if holdout_run and not ablation:
+        raise typer.BadParameter(
+            "holdout decisions are produced either by `doorwatch reason --holdout-run` "
+            "or by `doorwatch eval --ablation --holdout-run`",
+            param_hint="--holdout-run",
+        )
+    cfg = _load_cfg(config, sets)
+    clip_manifest = _load_clips(manifest)
+    notes: list[str] = []
+    if ablation:
+        notes = metrics.run_ablation(
+            clip_manifest,
+            cfg,
+            holdout_run=holdout_run,
+            command=shlex.join(["doorwatch", *sys.argv[1:]]),
+        )
+    rows = [row.id for row in cfg.ablation] if ablation else None
+    result = metrics.evaluate(clip_manifest, cfg, rows=rows)
+    result = result.model_copy(update={"notes": notes + result.notes})
+    written = report.write_all(result, clip_manifest, cfg, plots=plots)
+
+    default = report.default_row(result)
+    table = _table(*report.CONSOLE_HEADERS)
+    for cells in report.console_rows(default.clips):
+        table.add_row(*map(Text, cells))
+    console = Console()
+    console.print(table)
+    lines = [report.count_line(split, getattr(default, split)) for split in report.SPLITS]
+    for line in [*lines, *result.notes, *(_relative(path) for path in written)]:
+        console.print(Text(line), soft_wrap=True)
+    if all(clip.outcome == "not_run" for row in result.rows for clip in row.clips):
+        console.print(Text("nothing could be evaluated", "red"))
+        raise typer.Exit(code=1)
+
+
 def _print_with_skipped(table: Table, skipped: Sequence[str]) -> None:
     """Print the table, then why clips were skipped; exit 1 if any was."""
     console = Console()

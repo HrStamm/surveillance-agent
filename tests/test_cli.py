@@ -368,3 +368,43 @@ def test_render_skips_a_clip_without_states(manifest_file: Path) -> None:
     result = runner.invoke(cli.app, ["render", "--manifest", str(manifest_file)])
     assert result.exit_code == 1, result.output
     assert "skipped" in result.output and "doorwatch fuse" in result.output
+
+
+def test_eval_runs_no_stage_without_ablation(
+    monkeypatch: pytest.MonkeyPatch, manifest_file: Path
+) -> None:
+    from doorwatch.eval import metrics
+
+    def fail(*args, **kwargs):
+        raise AssertionError("eval without --ablation must not run a stage")
+
+    monkeypatch.setattr(metrics, "run_ablation", fail)
+    result = runner.invoke(cli.app, ["eval", "--manifest", str(manifest_file)])
+    assert result.exit_code == 1, result.output  # nothing cached: nothing to evaluate
+    assert "not run" in result.output and "nothing could be evaluated" in result.output
+    assert paths.eval_json_path().is_file() and paths.results_md_path().is_file()
+
+
+def test_eval_holdout_run_needs_ablation(manifest_file: Path) -> None:
+    result = runner.invoke(cli.app, ["eval", "--holdout-run", "--manifest", str(manifest_file)])
+    assert result.exit_code == 2
+    assert "reason --holdout-run" in result.output
+
+
+@pytest.mark.parametrize("flag", [[], ["--holdout-run"]])
+def test_eval_ablation_passes_the_flag(
+    monkeypatch: pytest.MonkeyPatch, manifest_file: Path, flag: list[str]
+) -> None:
+    from doorwatch.eval import metrics
+
+    seen: list[bool] = []
+
+    def fake(manifest, cfg, *, holdout_run, command=""):
+        seen.append(holdout_run)
+        return ["a note"]
+
+    monkeypatch.setattr(metrics, "run_ablation", fake)
+    args = ["eval", "--ablation", "--manifest", str(manifest_file), *flag]
+    result = runner.invoke(cli.app, args)
+    assert seen == [bool(flag)]
+    assert "a note" in result.output

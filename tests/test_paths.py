@@ -62,3 +62,10 @@ def test_render_and_review_paths():
     assert paths.render_path("clip", "A") == paths.render_dir() / "clip__A.mp4"
     assert paths.review_dir("clip") == paths.outputs_dir() / "review" / "clip"
     assert paths.review_dir("clip", "A") == paths.outputs_dir() / "review" / "clip__A"
+
+
+def test_eval_paths():
+    assert paths.eval_json_path() == paths.eval_dir() / "eval.json"
+    assert paths.results_md_path() == paths.eval_dir() / "results.md"
+    assert paths.timeline_plot_path("clip") == paths.eval_dir() / "timeline_clip.png"
+    assert paths.timeline_plot_path("clip", "A") == paths.eval_dir() / "timeline_clip__A.png"
