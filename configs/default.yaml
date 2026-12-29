@@ -1,0 +1,120 @@
+# Doorwatch configuration.
+#
+# One configuration for all clips: nothing in here may depend on which clip is
+# being processed. The only per-clip settings describe the installation or the
+# file (zones, camera type, usable range, baked-in graphics) and live in
+# configs/clips.yaml.
+#
+# Every tunable of the pipeline is in this file. src/doorwatch/config.py mirrors
+# it one to one and rejects unknown keys.
+
+ingest:
+  max_long_side_px: 1920        # longer side of the normalised copy; larger sources are scaled down
+  crf: 18                       # x264 quality of the normalised copy (lower = better and bigger)
+
+perception:
+  backend: rfdetr_keypoint      # rfdetr_keypoint | ultralytics_pose
+  device: auto                  # auto | mps | cuda | cpu. auto tries cuda, then mps, then cpu
+  det_threshold: 0.4            # minimum confidence for a person detection
+  batch_size: 8                 # frames per model call
+  min_keypoint_conf: 0.3        # a joint below this counts as not visible
+  min_track_age_s: 0.25         # a track is reported only after it has existed this long
+  hold_lost_frames: 3           # frames a lost track keeps its last pose (fading) before it disappears
+  motion_downscale_px: 160      # frame width used when computing the motion score
+  tracker:
+    lost_track_buffer_s: 1.5            # how long ByteTrack remembers a track it lost
+    track_activation_threshold: 0.5     # detection confidence needed to start a track
+    minimum_consecutive_frames: 2       # detections in a row before a track is confirmed
+  one_euro:
+    min_cutoff: 1.0             # Hz, cutoff at rest. Lower = smoother but laggier
+    beta: 0.05                  # how fast the cutoff rises with speed. Higher = less lag on fast moves
+    d_cutoff: 1.0               # Hz, cutoff of the speed estimate itself
+    ref_box_height_px: 400.0    # speeds are rescaled as if the person were this tall, so near and far behave alike
+
+cues:
+  dwell_suspicious_s: 8.0       # seconds in the entry zone before the first dwell cue
+  dwell_cue_only_s: 15.0        # seconds in the entry zone before the second dwell cue (raises SUSPICIOUS on its own)
+  crouch_min_s: 0.5             # how long the crouch condition must hold
+  crouch_knee_angle_deg: 120.0  # both knee angles under this count as crouching
+  crouch_hip_ratio: 0.6         # or hip height above the ankles under this share of the track's largest value so far
+  arm_raised_min_s: 0.3         # how long a wrist must stay above its shoulder
+  strike_speed_torso_per_s: 4.0 # wrist or ankle speed peak, in torso lengths per second
+  strike_refractory_s: 0.3      # minimum gap between two counted strike motions
+  repeated_strikes_n: 2         # strike motions needed ...
+  repeated_strikes_window_s: 3.0  # ... within this many seconds
+  look_around_reversals: 2      # head direction reversals needed ...
+  look_around_window_s: 4.0     # ... within this many seconds
+  look_around_min_swing: 0.3    # a reversal counts only if the yaw proxy moved at least this much
+  sneak_min_speed_torso_per_s: 0.3  # how fast a crouching track must move to count as sneaking
+  hands_at_lock_s: 1.5          # how long a wrist must stay inside the lock zone
+  motion_trigger: 0.02          # motion score above this with no confirmed track raises motion_no_person
+  release_s: 0.5                # a cue ends only after its condition has been false this long (keeps chips from flickering)
+
+reasoner:
+  backend: ollama               # ollama | anthropic | rules
+  model: auto                   # auto = first installed candidate. Pinned to an exact tag at M4
+  candidates: ["gemma4:e4b", "gemma4:26b"]  # local vision models compared at M4, in order of preference
+  schedule: live_sim            # live_sim | dense
+  trigger: track_or_motion      # the model is only called while a confirmed track or motion_no_person exists
+  window_s: 2.0                 # seconds of video one decision looks back over
+  stride_s: 1.0                 # seconds between window ticks
+  frames_per_window: 4          # frames sampled per window
+  frame_long_side_px: 768       # longer side of each sampled frame after downscaling
+  layout: contact_sheet         # contact_sheet (one 2x2 image) | multi_image (one image per frame)
+  small_person_frac: 0.35       # below this share of frame height the frames are cropped around the people
+  crop_expand: 1.6              # the crop is the union of the tracked boxes expanded by this factor
+  pass_cue_hints: true          # hand the active cues to the model as fallible hints
+  temperature: 0.0              # sampling temperature
+  think: false                  # model thinking off: several times faster, no gain for this task
+  keep_alive: "10m"             # how long Ollama keeps the model loaded between calls
+  max_retries: 1                # retries after an invalid answer before recording "unclear"
+  timeout_s: 120.0              # give up on a single model call after this long
+  prompt_file: configs/prompts/reasoner_v1.md
+
+fusion:
+  suspicious_conf: 0.55         # minimum confidence for a suspicious or break-in vote toward SUSPICIOUS
+  alert_conf: 0.60              # minimum confidence for a break-in vote toward ALERT
+  alert_conf_single: 0.80       # one break-in decision this confident plus a supporting signal is enough
+  votes_window: 3               # how many of the latest visible decisions vote
+  votes_needed: 2               # votes needed within that window
+  deescalate_normal_votes: 3    # consecutive normal decisions needed to leave SUSPICIOUS
+  deescalate_conf: 0.6          # minimum confidence of those normal decisions
+  idle_after_s: 1.0             # seconds without a confirmed track or motion before the state returns to IDLE
+  risk_ema_tau_s: 0.6           # time constant of the risk meter smoothing
+  risk_target_normal: 0.15      # meter target for a normal decision (times confidence)
+  risk_target_suspicious: 0.6   # meter target for a suspicious decision
+  risk_target_break_in: 1.0     # meter target for a break-in decision
+  risk_cue_bonus: 0.1           # added per active supporting cue
+  risk_alert_floor: 0.9         # the meter never drops below this once ALERT has latched
+
+render:
+  lang: da                      # da | en
+  canvas: [1080, 1350]          # output size in pixels, 4:5
+  fps: 30                       # output frame rate; slower sources are conformed by repeating frames
+  cctv_dressing: true           # light vignette on the video (always off for clips with baked-in graphics)
+  show_evidence_text: false     # the model's free text is logged, not rendered
+  blur_faces: false             # stretch goal S2
+  device_label: null            # for example "en MacBook Pro"; set once doctor has confirmed the machine
+  camera_label: "CAM 01"        # header text, top left
+  trail_s: 0.5                  # length of the wrist and ankle motion trails
+  activity_min_hold_s: 1.0      # the activity line holds at least this long
+  crossfade_frames: 6           # frames an activity change cross-fades over
+  ease_tau_s: 0.25              # time constant for bars and fills easing toward their target
+  alert_flash_frames: 12        # frames the red border flash eases out over
+  min_change_interval_s: 0.5    # apart from skeleton and meter nothing changes more often than this
+  max_cue_chips: 5              # cue chips shown at once, newest on the left
+  crf: 18                       # x264 quality of rendered videos
+
+# Ablation rows (spec section 10). Frozen before the holdout run. Row C is the
+# default configuration and uses the default cache namespace; every other row
+# writes to its own namespace. `set` holds dotted config keys to override.
+ablation:
+  - id: A
+    label: "Rules only, no vision language model"
+    set: {"reasoner.backend": "rules"}
+  - id: B
+    label: "Chosen model, no cue hints"
+    set: {"reasoner.pass_cue_hints": false}
+  - id: C
+    label: "Chosen model with cue hints (default)"
+    set: {}
