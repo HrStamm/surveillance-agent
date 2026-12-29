@@ -177,3 +177,138 @@ def test_perceive(monkeypatch: pytest.MonkeyPatch, manifest_file: Path) -> None:
     failed = runner.invoke(cli.app, [*args, "--split", "all"])
     assert failed.exit_code == 1, failed.output
     assert "missing" in failed.output and "doorwatch ingest" in failed.output
+
+
+class _NoModel:
+    backend, model, is_local = "rules", "rules-v1", True
+
+    def warm_up(self) -> None:
+        pass
+
+
+@pytest.fixture
+def fake_stages(monkeypatch: pytest.MonkeyPatch) -> dict[str, list]:
+    """`reason` and `fuse` with the runners replaced; records what reaches them."""
+    from doorwatch.cues.stage import StaleUpstreamError
+    from doorwatch.fusion import stage as fusion_stage
+    from doorwatch.reasoning import base
+    from doorwatch.reasoning import stage as reasoning_stage
+
+    seen: dict[str, list] = {"reason": [], "fuse": [], "log": []}
+
+    def reasoning(clip, cfg, *, variant=None, force=False, reasoner=None):
+        seen["reason"].append((clip.id, variant, cfg.reasoner))
+        if variant == "stale":
+            raise StaleUpstreamError(f"{clip.id}: run `doorwatch cues` first")
+        return reasoning_stage.ReasoningSummary(
+            clip_id=clip.id,
+            variant=variant,
+            backend="rules",
+            model="rules-v1",
+            schedule="live_sim",
+            n_ticks=3,
+            n_model_calls=2,
+            n_dropped=1,
+            n_no_person=0,
+            n_invalid=0,
+            n_retried=0,
+            latency_median_s=1.25,
+            latency_p90_s=1.5,
+            latency_max_s=1.5,
+            activities={"waiting": 2},
+            prompt_sha="x",
+        )
+
+    def fusion(clip, cfg, *, variant=None, force=False):
+        seen["fuse"].append((clip.id, variant, cfg.reasoner))
+        if variant == "stale":
+            raise StaleUpstreamError(f"{clip.id}: run `doorwatch reason` first")
+        return fusion_stage.FusionSummary(
+            clip_id=clip.id,
+            variant=variant,
+            max_state="NORMAL",
+            t_first_suspicious=None,
+            t_alert=None,
+            t_first_person=0.0,
+            state_frames={"NORMAL": 1},
+        )
+
+    monkeypatch.setattr(base, "make_reasoner", lambda cfg: _NoModel())
+    monkeypatch.setattr(reasoning_stage, "run_reasoning", reasoning)
+    monkeypatch.setattr(
+        reasoning_stage, "write_decision_table", lambda *a: paths.eval_dir() / "table.md"
+    )
+    monkeypatch.setattr(
+        reasoning_stage, "record_holdout_run", lambda ids, cfg, **kw: seen["log"].append(ids)
+    )
+    monkeypatch.setattr(fusion_stage, "run_fusion", fusion)
+    return seen
+
+
+@pytest.mark.parametrize("command", ["reason", "fuse"])
+def test_holdout_guard(manifest_file: Path, fake_stages, command: str) -> None:
+    args = [command, "--manifest", str(manifest_file), "--split", "all"]
+    result = runner.invoke(cli.app, args)
+    assert result.exit_code == 0, result.output
+    assert "skipping holdout clips" in result.output
+    assert [c[0] for c in fake_stages[command]] == ["a"]
+    assert fake_stages["log"] == []
+
+    fake_stages[command].clear()
+    result = runner.invoke(cli.app, [*args, "--holdout-run"])
+    assert result.exit_code == 0, result.output
+    assert [c[0] for c in fake_stages[command]] == ["a", "b"]
+    assert fake_stages["log"] == ([["a", "b"]] if command == "reason" else [])
+
+    # A holdout run that selects no holdout clip leaves no marker.
+    fake_stages["log"].clear()
+    runner.invoke(cli.app, [command, "--manifest", str(manifest_file), "--holdout-run"])
+    assert fake_stages["log"] == []
+
+
+@pytest.mark.parametrize("command", ["reason", "fuse"])
+def test_variant(manifest_file: Path, fake_stages, command: str) -> None:
+    def run(*extra: str):
+        fake_stages[command].clear()
+        result = runner.invoke(cli.app, [command, "--manifest", str(manifest_file), *extra])
+        assert result.exit_code == 0, result.output
+        [(_, variant, reasoner)] = fake_stages[command]
+        return variant, reasoner
+
+    variant, reasoner = run()
+    assert variant is None and reasoner.backend == "ollama"
+    variant, reasoner = run("--variant", "A")
+    assert variant == "A" and reasoner.backend == "rules"
+    variant, reasoner = run("--variant", "B", "--set", "reasoner.pass_cue_hints=true")
+    assert variant == "B" and reasoner.pass_cue_hints  # --set wins over the row
+    variant, reasoner = run("--variant", "C")  # the default row
+    assert variant is None and reasoner.pass_cue_hints
+    variant, reasoner = run("--variant", "other", "--set", "reasoner.model=m")
+    assert variant == "other" and reasoner.model == "m" and reasoner.backend == "ollama"
+
+    failed = runner.invoke(
+        cli.app, [command, "--manifest", str(manifest_file), "--variant", "stale"]
+    )
+    assert failed.exit_code == 1 and "run `doorwatch" in failed.output
+
+
+def test_reasoner_error(monkeypatch: pytest.MonkeyPatch, manifest_file: Path, fake_stages) -> None:
+    from doorwatch.reasoning import base
+
+    class Down(_NoModel):
+        def warm_up(self) -> None:
+            raise base.ReasonerError("Ollama is not answering")
+
+    ok = runner.invoke(cli.app, ["reason", "--smoke-test"])
+    assert ok.exit_code == 0 and "rules-v1" in ok.output
+    monkeypatch.setattr(base, "make_reasoner", lambda cfg: Down())
+    for extra in (["--smoke-test"], ["--manifest", str(manifest_file)]):
+        result = runner.invoke(cli.app, ["reason", *extra])
+        assert result.exit_code == 1 and "Ollama is not answering" in result.output
+    assert fake_stages["reason"] == []
+
+
+def test_cues_command(manifest_file: Path) -> None:
+    result = runner.invoke(cli.app, ["cues", "--manifest", str(manifest_file)])
+    assert result.exit_code == 1, result.output
+    assert "skipped" in result.output and "doorwatch ingest" in result.output

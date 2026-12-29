@@ -47,3 +47,11 @@ def test_perception_paths():
     assert paths.debug_video_path("clip") == debug / "clip_perception.mp4"
     assert paths.debug_sheet_path("clip") == debug / "clip_perception_sheet.jpg"
     assert paths.device_benchmark_path() == paths.eval_dir() / "device_benchmark.json"
+
+
+def test_stage_output_paths():
+    assert paths.cue_plot_path("clip") == paths.eval_dir() / "cues_clip.png"
+    assert paths.decision_table_path("clip") == paths.eval_dir() / "decisions_clip.md"
+    assert paths.decision_table_path("clip", "A") == paths.eval_dir() / "decisions_clip__A.md"
+    assert paths.windows_dir("clip") == paths.cache_dir("clip") / "windows"
+    assert paths.windows_dir("clip", "A") == paths.cache_dir("clip", "A") / "windows"

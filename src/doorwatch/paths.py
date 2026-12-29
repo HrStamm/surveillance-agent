@@ -81,6 +81,11 @@ def stage_meta_path(clip_id: str, stage: Stage, variant: str | None = None) -> P
     return cache_dir(clip_id, variant) / f"{stage.value}.meta.json"
 
 
+def windows_dir(clip_id: str, variant: str | None = None) -> Path:
+    """The images the reasoner was shown, one or more per window."""
+    return cache_dir(clip_id, variant) / "windows"
+
+
 def detections_path(clip_id: str) -> Path:
     return cache_dir(clip_id) / "detections.jsonl"
 
@@ -111,6 +116,15 @@ def render_path(clip_id: str) -> Path:
 
 def eval_dir() -> Path:
     return outputs_dir() / "eval"
+
+
+def cue_plot_path(clip_id: str) -> Path:
+    return eval_dir() / f"cues_{clip_id}.png"
+
+
+def decision_table_path(clip_id: str, variant: str | None = None) -> Path:
+    suffix = f"__{variant}" if variant else ""
+    return eval_dir() / f"decisions_{clip_id}{suffix}.md"
 
 
 def device_benchmark_path() -> Path:

@@ -1,6 +1,8 @@
 """The `doorwatch` command line. Thin: parses arguments and calls library code."""
 
 import logging
+import shlex
+import sys
 from collections.abc import Sequence
 from enum import StrEnum
 from pathlib import Path
@@ -14,7 +16,13 @@ from rich.table import Table
 from rich.text import Text
 
 from doorwatch import paths
-from doorwatch.config import Config, load_config
+from doorwatch.config import (
+    Config,
+    apply_overrides,
+    default_row_id,
+    load_config,
+    variant_config,
+)
 from doorwatch.io.manifest import (
     ClipSource,
     Manifest,
@@ -51,6 +59,14 @@ ClipOption = Annotated[
 SplitOption = Annotated[Split, typer.Option("--split", help="Which clips to process.")]
 ManifestOption = Annotated[
     Path | None, typer.Option("--manifest", help="Clip manifest (default: configs/clips.yaml).")
+]
+ForceOption = Annotated[bool, typer.Option("--force", help="Ignore the cache.")]
+HoldoutOption = Annotated[
+    bool, typer.Option("--holdout-run", help="Include the holdout clips (spec 2.1, rule 5).")
+]
+VariantOption = Annotated[
+    str | None,
+    typer.Option("--variant", help="Ablation row id, or any name for a separate cache namespace."),
 ]
 # Spec 7.4: a clip below either of these is flagged by `probe`.
 MIN_DURATION_S = 8.0
@@ -356,6 +372,196 @@ def perceive(
         console.print(Text(reason, "red"), soft_wrap=True)
     if skipped:
         raise typer.Exit(code=1)
+
+
+def _load_variant(
+    config: Path | None, sets: list[str] | None, variant: str | None
+) -> tuple[Config, str | None]:
+    """The config of a run and its cache namespace (None is the default one).
+
+    A name that is an ablation row applies that row's overrides; any other name only separates
+    the cache. `--set` is applied after the row.
+    """
+    cfg = _load_cfg(config, None)
+    if variant in [row.id for row in cfg.ablation]:
+        default = default_row_id(cfg)
+        cfg = variant_config(cfg, variant)
+        if variant == default:
+            variant = None
+    try:
+        cfg = apply_overrides(cfg, _parse_sets(sets))
+    except (KeyError, ValueError) as exc:
+        raise typer.BadParameter(f"could not load config: {exc}", param_hint="--set") from exc
+    return cfg, variant
+
+
+def _seconds(value: float | None) -> str:
+    return "-" if value is None else f"{value:.2f}"
+
+
+@app.command()
+def cues(
+    clips: ClipOption = None,
+    split: SplitOption = Split.DEV,
+    force: ForceOption = False,
+    plot: Annotated[bool, typer.Option("--plot", help="Also write the cue timeline plot.")] = False,
+    manifest: ManifestOption = None,
+    config: ConfigOption = None,
+    sets: SetOption = None,
+) -> None:
+    """Compute pose and zone cues from the cached perception."""
+    from doorwatch.cues import stage
+
+    cfg = _load_cfg(config, sets)
+    table = _table("clip", "events", "cues", "cached")
+    skipped: list[str] = []
+    written: list[Path] = []
+    for clip in _select(_load_clips(manifest), clips, split):
+        try:
+            summary = stage.run_cues(clip, cfg, force=force)
+            if plot:
+                written.append(stage.write_cue_plot(clip, cfg))
+        except (stage.StaleUpstreamError, FileNotFoundError) as exc:
+            skipped.append(str(exc))
+            table.add_row(Text(clip.id), "-", "-", Text("skipped", "red"))
+            continue
+        counts = ", ".join(f"{cue.value} {n}" for cue, n in summary.counts.items())
+        table.add_row(
+            Text(clip.id),
+            str(summary.n_events),
+            counts or "-",
+            "cached" if summary.cached else "no",
+        )
+    console = Console()
+    console.print(table)
+    for path in written:
+        console.print(Text(_relative(path)), soft_wrap=True)
+    for reason in skipped:
+        console.print(Text(reason, "red"), soft_wrap=True)
+    if skipped:
+        raise typer.Exit(code=1)
+
+
+@app.command()
+def reason(
+    clips: ClipOption = None,
+    split: SplitOption = Split.DEV,
+    holdout_run: HoldoutOption = False,
+    variant: VariantOption = None,
+    force: ForceOption = False,
+    smoke_test: Annotated[
+        bool, typer.Option("--smoke-test", help="Only load the model and test it, then exit.")
+    ] = False,
+    manifest: ManifestOption = None,
+    config: ConfigOption = None,
+    sets: SetOption = None,
+) -> None:
+    """Ask the reasoner what is happening, one decision per window."""
+    from doorwatch.reasoning import stage
+    from doorwatch.reasoning.base import ReasonerError, make_reasoner
+
+    cfg, variant = _load_variant(config, sets, variant)
+    console = Console()
+
+    def fail(exc: Exception) -> typer.Exit:
+        console.print(Text(str(exc), "red"), soft_wrap=True)
+        return typer.Exit(code=1)
+
+    if smoke_test:
+        try:
+            reasoner = make_reasoner(cfg.reasoner)
+            reasoner.warm_up()
+        except ReasonerError as exc:
+            raise fail(exc) from exc
+        line = f"backend: {reasoner.backend}  model: {reasoner.model}  smoke test: ok"
+        console.print(Text(line), soft_wrap=True)
+        return
+
+    clip_manifest = _load_clips(manifest)
+    sources = _guard_holdout(clip_manifest, _select(clip_manifest, clips, split), holdout_run)
+    if not sources:
+        return
+    table = _table(
+        "clip", "model", "calls", "dropped", "rule", "invalid", "median / p90 s", "activities"
+    )
+    skipped: list[str] = []
+    written: list[Path] = []
+    try:
+        reasoner = make_reasoner(cfg.reasoner)
+        reasoner.warm_up()
+        if holdout_ids(clip_manifest) & {s.id for s in sources}:
+            stage.record_holdout_run(
+                [s.id for s in sources],
+                cfg,
+                command=shlex.join(["doorwatch", *sys.argv[1:]]),
+                variant=variant,
+            )
+        for clip in sources:
+            try:
+                summary = stage.run_reasoning(
+                    clip, cfg, variant=variant, force=force, reasoner=reasoner
+                )
+                written.append(stage.write_decision_table(clip, cfg, variant))
+            except (stage.StaleUpstreamError, FileNotFoundError) as exc:
+                skipped.append(str(exc))
+                table.add_row(Text(clip.id), *["-"] * 6, Text("skipped", "red"))
+                continue
+            top = sorted(summary.activities.items(), key=lambda item: -item[1])[:3]
+            table.add_row(
+                Text(clip.id),
+                Text(summary.model),
+                str(summary.n_model_calls),
+                str(summary.n_dropped),
+                str(summary.n_no_person),
+                str(summary.n_invalid),
+                f"{_seconds(summary.latency_median_s)} / {_seconds(summary.latency_p90_s)}",
+                ", ".join(f"{activity.value} {n}" for activity, n in top),
+            )
+    except ReasonerError as exc:
+        raise fail(exc) from exc
+    console.print(table)
+    for path in written:
+        console.print(Text(_relative(path)), soft_wrap=True)
+    for message in skipped:
+        console.print(Text(message, "red"), soft_wrap=True)
+    if skipped:
+        raise typer.Exit(code=1)
+
+
+@app.command()
+def fuse(
+    clips: ClipOption = None,
+    split: SplitOption = Split.DEV,
+    holdout_run: HoldoutOption = False,
+    variant: VariantOption = None,
+    force: ForceOption = False,
+    manifest: ManifestOption = None,
+    config: ConfigOption = None,
+    sets: SetOption = None,
+) -> None:
+    """Turn cached cues and decisions into one state per frame."""
+    from doorwatch.fusion import stage
+
+    cfg, variant = _load_variant(config, sets, variant)
+    clip_manifest = _load_clips(manifest)
+    sources = _guard_holdout(clip_manifest, _select(clip_manifest, clips, split), holdout_run)
+    table = _table("clip", "max state", "first suspicious s", "alert s", "cached")
+    skipped: list[str] = []
+    for clip in sources:
+        try:
+            summary = stage.run_fusion(clip, cfg, variant=variant, force=force)
+        except (stage.StaleUpstreamError, FileNotFoundError) as exc:
+            skipped.append(str(exc))
+            table.add_row(Text(clip.id), *["-"] * 3, Text("skipped", "red"))
+            continue
+        table.add_row(
+            Text(clip.id),
+            summary.max_state.value,
+            _seconds(summary.t_first_suspicious),
+            _seconds(summary.t_alert),
+            "cached" if summary.cached else "no",
+        )
+    _print_with_skipped(table, skipped)
 
 
 def _print_with_skipped(table: Table, skipped: Sequence[str]) -> None:
