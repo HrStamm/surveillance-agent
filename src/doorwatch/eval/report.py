@@ -85,6 +85,13 @@ def count_line(split: str, counts: Counts) -> str:
     return f"{line}. Outcomes: {breakdown}."
 
 
+def _computed(clips: list[str] | None) -> str:
+    """The clips a holdout run really computed; `-` when the log does not say."""
+    if clips is None:
+        return "-"
+    return ", ".join(clips) or "none"
+
+
 def _ensure_parent(path: Path) -> Path:
     paths.ensure_dir(path.parent)
     return path
@@ -176,10 +183,16 @@ def write_results_md(report: EvalReport) -> Path:
     if report.holdout_runs:
         keys = ["timestamp", "git_sha", "config_hash", "variant"]
         runs = [
-            [*(str(run.get(k) or "-") for k in keys), ", ".join(run.get("clips", []))]
+            [
+                *(str(run.get(k) or "-") for k in keys),
+                ", ".join(run.get("clips", [])),
+                _computed(run.get("computed")),
+            ]
             for run in report.holdout_runs
         ]
-        lines += _md_table(["timestamp", "git SHA", "config hash", "variant", "clips"], runs)
+        lines += _md_table(
+            ["timestamp", "git SHA", "config hash", "variant", "clips", "computed"], runs
+        )
     else:
         lines.append("No holdout run has been recorded.")
 

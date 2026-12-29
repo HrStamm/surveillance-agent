@@ -5,12 +5,15 @@ from PIL import Image
 from doorwatch import paths
 from doorwatch.eval import metrics, report
 from doorwatch.io.manifest import Manifest
-from test_metrics import _entry, _run_stages
+from doorwatch.reasoning.stage import record_holdout_run
+from test_metrics import _entry, _run_stages, cfg  # noqa: F401
 from test_stages import clip, dense, ingested  # noqa: F401
 
 
 def test_write_all(clip, dense) -> None:  # noqa: F811
     _run_stages(clip, dense)
+    for computed in (["x", "y"], [], None):
+        record_holdout_run(["x", "y"], dense, command="c", variant="C", computed=computed)
     other = _entry(clip, split="holdout").model_copy(update={"id": "absent"})
     manifest = Manifest(clips=[_entry(clip), other])
     result = metrics.evaluate(manifest, dense, rows=["A", "C"])
@@ -35,6 +38,8 @@ def test_write_all(clip, dense) -> None:  # noqa: F811
     assert "1 of 1 clip reached their expected state" in text
     assert "0 of 1 clip reached their expected state. Outcomes: 0 correct, 1 not run." in text
     assert "%" not in text
+    runs = text.split("## Holdout runs")[1].strip().splitlines()[2:]
+    assert [line.split(" | ")[-1] for line in runs] == ["x, y |", "none |", "- |"]
 
     with Image.open(written[-1]) as plot:
         assert plot.format == "PNG" and plot.width == 1400

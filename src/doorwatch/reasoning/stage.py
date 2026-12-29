@@ -355,15 +355,24 @@ def write_decision_table(clip: ClipSource, cfg: Config, variant: str | None = No
 
 
 def record_holdout_run(
-    clip_ids: Sequence[str], cfg: Config, *, command: str, variant: str | None
+    clip_ids: Sequence[str],
+    cfg: Config,
+    *,
+    command: str,
+    variant: str | None,
+    computed: Sequence[str] | None = None,
 ) -> None:
-    """Append the marker of spec 2.1 rule 5 to the holdout log."""
+    """Append the marker of spec 2.1 rule 5 to the holdout log.
+
+    `computed`: the clips whose decisions this invocation produced, None when unknown.
+    """
     line = {
         "timestamp": datetime.now(UTC).isoformat(),
         "git_sha": cache.git_sha(),
         "config_hash": config_hash(cfg, "all"),
         "variant": variant,
         "clips": list(clip_ids),
+        "computed": None if computed is None else list(computed),
         "command": command,
     }
     path = paths.holdout_log_path()

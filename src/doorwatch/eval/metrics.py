@@ -301,31 +301,35 @@ def run_ablation(
             runnable.append(entry)
 
         holdout = [e.id for e in runnable if e.split == "holdout"]
+        computed: list[str] = []  # holdout clips the reasoner ran on in this invocation
+        reached_holdout = False
         reasoner: Reasoner | None = None
-        logged = False
         try:
             for entry in runnable:
-                if entry.split == "holdout" and not logged:
-                    reasoning_stage.record_holdout_run(
-                        holdout, row_cfg, command=command, variant=row.id
-                    )
-                    logged = True
+                reached_holdout = reached_holdout or entry.split == "holdout"
                 clip = entry.to_source()
                 if fusion_stage.is_fresh(clip, row_cfg, variant=variant):
                     continue
+                decided = reasoning_stage.is_fresh(clip, row_cfg, variant=variant)
                 # Built on first need: a fully cached row loads no model.
-                if reasoner is None and not reasoning_stage.is_fresh(
-                    clip, row_cfg, variant=variant
-                ):
+                if reasoner is None and not decided:
                     reasoner = reasoner_factory(row_cfg.reasoner)
                     reasoner.warm_up()
                 log.info("row %s: %s", row.id, clip.id)
                 try:
                     reasoning_stage.run_reasoning(clip, row_cfg, variant=variant, reasoner=reasoner)
+                    if entry.split == "holdout" and not decided:
+                        computed.append(clip.id)
                     fusion_stage.run_fusion(clip, row_cfg, variant=variant)
                     reasoning_stage.write_decision_table(clip, row_cfg, variant)
                 except _UPSTREAM_ERRORS as exc:
                     notes.append(f"row {row.id}: skipped: {exc}")
         except ReasonerError as exc:
             notes.append(f"row {row.id}: stopped: {exc}")
+        finally:
+            # Also after a failure: what was computed must be on record.
+            if reached_holdout:
+                reasoning_stage.record_holdout_run(
+                    holdout, row_cfg, command=command, variant=row.id, computed=computed
+                )
     return notes

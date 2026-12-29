@@ -1,11 +1,13 @@
 """Evaluation on synthetic clips: no model, no footage."""
 
+import json
 from collections.abc import Sequence
+from pathlib import Path
 
 import pytest
 
 from doorwatch import paths
-from doorwatch.config import apply_overrides
+from doorwatch.config import Config, apply_overrides, load_config
 from doorwatch.cues import stage as cues_stage
 from doorwatch.eval import metrics
 from doorwatch.fusion import stage as fusion_stage
@@ -19,6 +21,22 @@ from doorwatch.schemas import Activity, FramePerception, State
 from test_stages import FakeBackend, FakeClock, FakeReasoner, clip, dense, ingested  # noqa: F401
 
 _REACHED = [State.IDLE, State.NORMAL, State.SUSPICIOUS, State.ALERT]
+_ROWS = [
+    {"id": "A", "label": "Rules only", "set": {"reasoner.backend": "rules"}},
+    {"id": "B", "label": "No cue hints", "set": {"reasoner.pass_cue_hints": False}},
+    {"id": "C", "label": "Default", "set": {}},
+]
+
+
+@pytest.fixture
+def cfg(tmp_path: Path) -> Config:
+    """Own rows, model name and prompt file: editing `default.yaml` must not break a test."""
+    prompt = tmp_path / "prompt.md"
+    prompt.write_text("{n_frames} {window_s} {cue_hints} {schema}")
+    data = load_config().model_dump()
+    data["reasoner"] |= {"backend": "ollama", "model": "test-model", "prompt_file": str(prompt)}
+    data["ablation"] = _ROWS
+    return Config.model_validate(data)
 
 
 @pytest.mark.parametrize(
@@ -179,7 +197,7 @@ def _logged() -> Sequence[str]:
 def test_run_ablation(four_clips, dense) -> None:  # noqa: F811
     factory = _Factory()
     notes = metrics.run_ablation(four_clips, dense, holdout_run=False, reasoner_factory=factory)
-    assert notes == [] and len(factory.built) == len(dense.ablation)
+    assert notes == [] and len(factory.built) == 3
     for variant in (None, "A", "B"):
         assert _has_states("d1", variant) and _has_states("d2", variant)
         assert not _has_states("h1", variant) and not _has_states("h2", variant)
@@ -188,12 +206,14 @@ def test_run_ablation(four_clips, dense) -> None:  # noqa: F811
     assert paths.decision_table_path("d1", "A").is_file()
 
     metrics.run_ablation(four_clips, dense, holdout_run=True, reasoner_factory=factory)
-    assert len(_logged()) == len(dense.ablation)
+    lines = [json.loads(line) for line in _logged()]
+    assert [(r["variant"], r["computed"]) for r in lines] == [(row, ["h1", "h2"]) for row in "ABC"]
     assert all(_has_states("h1", v) and _has_states("h2", v) for v in (None, "A", "B"))
 
     again = _Factory()
     assert metrics.run_ablation(four_clips, dense, holdout_run=True, reasoner_factory=again) == []
     assert again.built == [] and again.calls == 0
+    assert [json.loads(line)["computed"] for line in _logged()[3:]] == [[], [], []]
 
     report = metrics.evaluate(four_clips, dense, rows=["A", "B", "C"])
     assert [r.variant for r in report.rows] == ["A", "B", None]
@@ -209,3 +229,22 @@ def test_run_ablation_notes_failures(four_clips, dense) -> None:  # noqa: F811
     assert sum("d2" in n for n in notes) == 3
     assert not _has_states("d1", "A")
     assert _has_states("d1", "B") and _has_states("d1")
+
+
+def test_holdout_log_survives_a_failure(four_clips, dense) -> None:  # noqa: F811
+    class Dies(FakeReasoner):
+        def decide(self, request):
+            if paths.stage_path("h1", cues_stage.Stage.FUSION).is_file():
+                raise ReasonerError("gone")
+            return super().decide(request)
+
+    def factory(cfg):
+        return Dies(FakeClock(), [Activity.WAITING])
+
+    only_default = dense.model_copy(update={"ablation": dense.ablation[2:]})
+    notes = metrics.run_ablation(
+        four_clips, only_default, holdout_run=True, reasoner_factory=factory
+    )
+    assert notes == ["row C: stopped: gone"]
+    [line] = _logged()
+    assert json.loads(line)["computed"] == ["h1"]

@@ -6,6 +6,7 @@ import yaml
 from typer.testing import CliRunner
 
 from doorwatch import cli, doctor, paths
+from doorwatch.config import load_config
 from doorwatch.io import fetch, video
 from doorwatch.io.manifest import Manifest
 
@@ -397,6 +398,11 @@ def test_eval_ablation_passes_the_flag(
 ) -> None:
     from doorwatch.eval import metrics
 
+    data = load_config().model_dump(mode="json")
+    data["ablation"] = [{"id": "C", "label": "Default", "set": {}}]
+    config = manifest_file.parent / "config.yaml"
+    config.write_text(yaml.safe_dump(data))
+
     seen: list[bool] = []
 
     def fake(manifest, cfg, *, holdout_run, command=""):
@@ -404,7 +410,8 @@ def test_eval_ablation_passes_the_flag(
         return ["a note"]
 
     monkeypatch.setattr(metrics, "run_ablation", fake)
-    args = ["eval", "--ablation", "--manifest", str(manifest_file), *flag]
+    files = ["--manifest", str(manifest_file), "--config", str(config)]
+    args = ["eval", "--ablation", *files, *flag]
     result = runner.invoke(cli.app, args)
     assert seen == [bool(flag)]
     assert "a note" in result.output
