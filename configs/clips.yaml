@@ -1,0 +1,267 @@
+# Clip manifest: sources, licences, installation facts, split and expected labels.
+#
+# A new clip is a file in data/raw/ plus one entry here. Nothing else.
+#
+# Pipeline stages only ever see the installation facts (file, camera, zones,
+# use_range_s, baked_overlay). `split` is used by the CLI to choose which clips
+# to process. `expected` is read by `doorwatch eval` and by nothing else.
+#
+# Licence labels were read on the live clip pages on 2026-12-29. Every page
+# showed exactly one label, "Mixkit Stock Video Free License".
+#
+# STATUS: candidates before vetting. camera, zones, use_range_s, split and
+# expected are provisional until the freeze at the end of M1.
+
+clips:
+  - id: mixkit_31372
+    file: data/raw/mixkit_31372.mp4
+    source:
+      page: https://mixkit.co/free-stock-video/two-thieves-recorded-on-a-security-camera-31372/
+      download: https://assets.mixkit.co/videos/31372/31372-720.mp4
+      licence: "Mixkit Stock Video Free License"
+      licence_checked: 2026-12-29
+      publish_ok: true
+      sha256: null
+    staged: true
+    camera: static
+    baked_overlay: false
+    use_range_s: null
+    zones:
+      entry: null
+      lock: null
+    split: dev
+    expected:
+      max_state: ALERT
+      evident_at_s: null
+      labelled_by: orchestrator
+    notes: ""
+
+  - id: mixkit_31375
+    file: data/raw/mixkit_31375.mp4
+    source:
+      page: https://mixkit.co/free-stock-video/silent-thief-peeking-inside-a-house-31375/
+      download: https://assets.mixkit.co/videos/31375/31375-720.mp4
+      licence: "Mixkit Stock Video Free License"
+      licence_checked: 2026-12-29
+      publish_ok: true
+      sha256: null
+    staged: true
+    camera: static
+    baked_overlay: false
+    use_range_s: null
+    zones:
+      entry: null
+      lock: null
+    split: dev
+    expected:
+      max_state: SUSPICIOUS
+      evident_at_s: null
+      labelled_by: orchestrator
+    notes: ""
+
+  - id: mixkit_31155
+    file: data/raw/mixkit_31155.mp4
+    source:
+      page: https://mixkit.co/free-stock-video/delivering-a-package-to-the-door-of-a-house-31155/
+      download: https://assets.mixkit.co/videos/31155/31155-720.mp4
+      licence: "Mixkit Stock Video Free License"
+      licence_checked: 2026-12-29
+      publish_ok: true
+      sha256: null
+    staged: true
+    camera: static
+    baked_overlay: false
+    use_range_s: null
+    zones:
+      entry: null
+      lock: null
+    split: dev
+    expected:
+      max_state: NORMAL
+      evident_at_s: null
+      labelled_by: orchestrator
+    notes: ""
+
+  - id: mixkit_31377
+    file: data/raw/mixkit_31377.mp4
+    source:
+      page: https://mixkit.co/free-stock-video/a-man-stealthily-stealing-artifacts-from-a-house-31377/
+      download: https://assets.mixkit.co/videos/31377/31377-720.mp4
+      licence: "Mixkit Stock Video Free License"
+      licence_checked: 2026-12-29
+      publish_ok: true
+      sha256: null
+    staged: true
+    camera: static
+    baked_overlay: false
+    use_range_s: null
+    zones:
+      entry: null
+      lock: null
+    split: holdout
+    expected:
+      max_state: ALERT
+      evident_at_s: null
+      labelled_by: orchestrator
+    notes: ""
+
+  - id: mixkit_31379
+    file: data/raw/mixkit_31379.mp4
+    source:
+      page: https://mixkit.co/free-stock-video/silent-thief-leaning-out-of-a-house-window-31379/
+      download: https://assets.mixkit.co/videos/31379/31379-720.mp4
+      licence: "Mixkit Stock Video Free License"
+      licence_checked: 2026-12-29
+      publish_ok: true
+      sha256: null
+    staged: true
+    camera: static
+    baked_overlay: false
+    use_range_s: null
+    zones:
+      entry: null
+      lock: null
+    split: holdout
+    expected:
+      max_state: ALERT
+      evident_at_s: null
+      labelled_by: orchestrator
+    notes: ""
+
+  - id: mixkit_31376
+    file: data/raw/mixkit_31376.mp4
+    source:
+      page: https://mixkit.co/free-stock-video/thief-is-surprised-by-the-police-when-stealing-31376/
+      download: https://assets.mixkit.co/videos/31376/31376-720.mp4
+      licence: "Mixkit Stock Video Free License"
+      licence_checked: 2026-12-29
+      publish_ok: true
+      sha256: null
+    staged: true
+    camera: static
+    baked_overlay: false
+    use_range_s: null
+    zones:
+      entry: null
+      lock: null
+    split: holdout
+    expected:
+      max_state: ALERT
+      evident_at_s: null
+      labelled_by: orchestrator
+    notes: ""
+
+  - id: mixkit_31138
+    file: data/raw/mixkit_31138.mp4
+    source:
+      page: https://mixkit.co/free-stock-video/parcel-clerk-with-a-package-on-a-dolly-31138/
+      download: https://assets.mixkit.co/videos/31138/31138-720.mp4
+      licence: "Mixkit Stock Video Free License"
+      licence_checked: 2026-12-29
+      publish_ok: true
+      sha256: null
+    staged: true
+    camera: static
+    baked_overlay: false
+    use_range_s: null
+    zones:
+      entry: null
+      lock: null
+    split: holdout
+    expected:
+      max_state: NORMAL
+      evident_at_s: null
+      labelled_by: orchestrator
+    notes: ""
+
+  - id: mixkit_31380
+    file: data/raw/mixkit_31380.mp4
+    source:
+      page: https://mixkit.co/free-stock-video/mugger-opening-the-lock-at-night-31380/
+      download: https://assets.mixkit.co/videos/31380/31380-720.mp4
+      licence: "Mixkit Stock Video Free License"
+      licence_checked: 2026-12-29
+      publish_ok: true
+      sha256: null
+    staged: true
+    camera: static
+    baked_overlay: false
+    use_range_s: null
+    zones:
+      entry: null
+      lock: null
+    split: holdout
+    expected:
+      max_state: ALERT
+      evident_at_s: null
+      labelled_by: orchestrator
+    notes: "Spare candidate. Tagged close-up on Mixkit, may fail vetting."
+
+  - id: mixkit_31214
+    file: data/raw/mixkit_31214.mp4
+    source:
+      page: https://mixkit.co/free-stock-video/mail-delivery-with-digital-signature-31214/
+      download: https://assets.mixkit.co/videos/31214/31214-720.mp4
+      licence: "Mixkit Stock Video Free License"
+      licence_checked: 2026-12-29
+      publish_ok: true
+      sha256: null
+    staged: true
+    camera: static
+    baked_overlay: false
+    use_range_s: null
+    zones:
+      entry: null
+      lock: null
+    split: dev
+    expected:
+      max_state: NORMAL
+      evident_at_s: null
+      labelled_by: orchestrator
+    notes: "Extra negative from the same delivery series."
+
+  - id: mixkit_31297
+    file: data/raw/mixkit_31297.mp4
+    source:
+      page: https://mixkit.co/free-stock-video/woman-at-the-door-of-her-house-receives-a-parcel-31297/
+      download: https://assets.mixkit.co/videos/31297/31297-720.mp4
+      licence: "Mixkit Stock Video Free License"
+      licence_checked: 2026-12-29
+      publish_ok: true
+      sha256: null
+    staged: true
+    camera: static
+    baked_overlay: false
+    use_range_s: null
+    zones:
+      entry: null
+      lock: null
+    split: holdout
+    expected:
+      max_state: NORMAL
+      evident_at_s: null
+      labelled_by: orchestrator
+    notes: "Extra negative from the same delivery series."
+
+  - id: mixkit_31137
+    file: data/raw/mixkit_31137.mp4
+    source:
+      page: https://mixkit.co/free-stock-video/postman-delivering-envelopes-to-a-person-at-home-31137/
+      download: https://assets.mixkit.co/videos/31137/31137-720.mp4
+      licence: "Mixkit Stock Video Free License"
+      licence_checked: 2026-12-29
+      publish_ok: true
+      sha256: null
+    staged: true
+    camera: static
+    baked_overlay: false
+    use_range_s: null
+    zones:
+      entry: null
+      lock: null
+    split: holdout
+    expected:
+      max_state: NORMAL
+      evident_at_s: null
+      labelled_by: orchestrator
+    notes: "Extra negative from the same delivery series."
