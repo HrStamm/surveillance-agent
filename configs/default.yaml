@@ -61,7 +61,7 @@ cues:
 
 reasoner:
   backend: ollama               # ollama | anthropic | rules
-  model: auto                   # auto = first installed candidate. Pinned to an exact tag at M4
+  model: "gemma4:e4b"           # pinned at M4 from the dev comparison; auto = first installed candidate
   candidates: ["gemma4:e4b", "gemma4:26b"]  # local vision models compared at M4, in order of preference
   schedule: live_sim            # live_sim | dense
   trigger: track_or_motion      # the model is only called while a confirmed track or motion_no_person exists
@@ -78,7 +78,7 @@ reasoner:
   keep_alive: "10m"             # how long Ollama keeps the model loaded between calls
   max_retries: 1                # retries after an invalid answer before recording "unclear"
   timeout_s: 120.0              # give up on a single model call after this long
-  prompt_file: configs/prompts/reasoner_v1.md
+  prompt_file: configs/prompts/reasoner_v3.md   # v1 is the spec text; v2 and v3 were tuned on the dev clips
 
 fusion:
   suspicious_conf: 0.55         # minimum confidence for a suspicious or break-in vote toward SUSPICIOUS
@@ -129,3 +129,6 @@ ablation:
   - id: C
     label: "Chosen model with cue hints (default)"
     set: {}
+  - id: D
+    label: "Other installed model size (gemma4:26b)"
+    set: {"reasoner.model": "gemma4:26b"}
