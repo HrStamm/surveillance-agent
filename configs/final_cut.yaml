@@ -1,0 +1,31 @@
+# Storyboard for the final video (spec 9.5).
+#
+# Rules the renderer enforces:
+# - every segment starts at the first frame of its clip and runs at normal speed;
+# - the first frame of the video already shows picture, skeleton and HUD;
+# - the end card numbers are computed from the segments shown, never typed.
+#
+# The break-in comes first: the first seconds decide whether anyone keeps watching.
+# The normal clip follows as the proof that the system stays calm.
+
+output: outputs/final/doorwatch_4x5.mp4
+poster: outputs/final/poster.png
+fps: 30
+intro_text: null            # stays null unless the owner sets it
+transition_frames: 6        # cross-fade between segments
+poster_after_alert_s: 0.5   # the poster is the frame this long after the alert
+
+segments:
+  - clip_id: null           # the positive clip, chosen at M8
+    end_s: 9.0
+    tag: "KLIP 1"
+  - clip_id: null           # the negative clip
+    end_s: 5.0
+    tag: "KLIP 2"
+
+end_card:
+  duration_s: 2.5
+  lines:
+    - "{clips} · {alerts} · {false_alarms}"     # for example "2 klip · 1 alarm · 0 falske alarmer"
+    - "Kører lokalt på {device_label}"          # only when the reasoner ran locally and device_label is set
+    - "Proof of concept · iscenesatte optagelser"   # whenever a shown clip is staged
