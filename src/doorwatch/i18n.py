@@ -85,7 +85,9 @@ _UI: dict[str, dict[Lang, str]] = {
         "da": "INDBRUD · alarm efter {seconds}",
         "en": "BREAK-IN · alert after {seconds}",
     },
-    "footer_pose": {"da": "Pose: {model}", "en": "Pose: {model}"},
+    "footer_pose": {"da": "Pose: {model}, {fps} fps", "en": "Pose: {model}, {fps} fps"},
+    "footer_pose_plain": {"da": "Pose: {model}", "en": "Pose: {model}"},
+    "zone_entry": {"da": "INDGANG", "en": "ENTRY"},
     "footer_reasoner_local": {
         "da": "Vurdering: {model}, lokalt",
         "en": "Reasoning: {model}, local",

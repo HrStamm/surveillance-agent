@@ -24,6 +24,7 @@ class FooterInfo:
     pose_model: str
     reasoner_model: str
     reasoner_local: bool
+    pose_fps: float | None = None  # measured perception speed
 
 
 @dataclass(frozen=True)
@@ -49,8 +50,12 @@ def source_index(j: int, fps: float, src_fps: float) -> int:
 
 def footer_text(footer: FooterInfo, latency_s: float | None, lang: Lang) -> str:
     key = "footer_reasoner_local" if footer.reasoner_local else "footer_reasoner"
+    if footer.pose_fps is None:
+        pose = ui("footer_pose_plain", lang, model=footer.pose_model)
+    else:
+        pose = ui("footer_pose", lang, model=footer.pose_model, fps=round(footer.pose_fps))
     parts = [
-        ui("footer_pose", lang, model=footer.pose_model),
+        pose,
         ui(key, lang, model=footer.reasoner_model),
     ]
     if latency_s is not None:
@@ -69,6 +74,7 @@ class Compositor:
             trail_s=cfg.trail_s,
             min_keypoint_conf=inputs.min_keypoint_conf,
             hold_lost_frames=inputs.hold_lost_frames,
+            lang=cfg.lang,
         )
         self.debug: dict[str, object] = {}
         self._vignette = Vignette() if cfg.cctv_dressing and not inputs.clip.baked_overlay else None
@@ -111,6 +117,10 @@ class Compositor:
         index = source_index(j, cfg.fps, inputs.src_fps)
         t = j / cfg.fps
         state = inputs.states[index]
+        # A candidate still being confirmed reads as analysing. Display only.
+        analysing = state.analysing or (
+            state.state is State.IDLE and bool(inputs.perception[index].provisional)
+        )
 
         if self._alert is None and state.state is State.ALERT:
             since = state.alert_since_t if state.alert_since_t is not None else state.t
@@ -124,7 +134,7 @@ class Compositor:
             self._video_region(index, frame),
             inputs.perception[index].persons,
             state=state.state,
-            analysing=state.analysing,
+            analysing=analysing,
             t=index / inputs.src_fps,
             scale=self._scale,
             zones=inputs.clip.zones,
@@ -146,7 +156,7 @@ class Compositor:
                 t=t,
                 duration_s=inputs.n_src_frames / inputs.src_fps,
                 state=state.state,
-                analysing=state.analysing,
+                analysing=analysing,
                 activity=state.activity,
                 confidence=state.confidence,
                 risk_score=state.risk_score,
@@ -160,7 +170,7 @@ class Compositor:
         canvas[theme.VIDEO.y0 : theme.VIDEO.y1] = region
         self.debug = {
             **self.hud.debug,
-            "skeleton": theme.state_color(state.state, state.analysing),
+            "skeleton": theme.state_color(state.state, analysing),
             "banner": None if self._alert is None else self._alert.banner_text,
             "vignette": self._vignette is not None,
             "source_index": index,

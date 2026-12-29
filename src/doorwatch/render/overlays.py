@@ -144,7 +144,10 @@ class Vignette:
 class VideoOverlay:
     """Draws on the video region. Holds the motion trail of every visible track."""
 
-    def __init__(self, *, trail_s: float, min_keypoint_conf: float, hold_lost_frames: int) -> None:
+    def __init__(
+        self, *, trail_s: float, min_keypoint_conf: float, hold_lost_frames: int, lang: Lang = "da"
+    ) -> None:
+        self.lang = lang
         self.trail_s = trail_s
         self.min_keypoint_conf = min_keypoint_conf
         self.hold_lost_frames = hold_lost_frames
@@ -178,6 +181,8 @@ class VideoOverlay:
                 image,
                 np.array([to_display(x, y) for x, y in zones.entry], np.int32),
                 color if CueName.IN_ENTRY_ZONE in active_cues else None,
+                ui("zone_entry", self.lang),
+                theme.BANNER_H if alert is not None else 0,
             )
         early = unreported(provisional, persons)
         self._draw_skeletons(
@@ -201,7 +206,9 @@ class VideoOverlay:
         return image
 
     @staticmethod
-    def _zone(image: np.ndarray, polygon: np.ndarray, fill: theme.RGB | None) -> None:
+    def _zone(
+        image: np.ndarray, polygon: np.ndarray, fill: theme.RGB | None, label: str, top: int
+    ) -> None:
         if fill is not None:
             mask = np.zeros(image.shape[:2], np.uint8)
             cv2.fillPoly(mask, [polygon], round(255 * theme.ZONE_FILL), cv2.LINE_AA)
@@ -210,6 +217,21 @@ class VideoOverlay:
         alpha = round(255 * theme.ZONE_LINE_ALPHA)
         cv2.polylines(outline, [polygon], True, alpha, 2, cv2.LINE_AA)
         blend_mask(image, outline, theme.TEXT_DIM)
+        font = load_font(MONO, "Medium", theme.ZONE_LABEL_PX)
+        pad = theme.ZONE_LABEL_PAD
+        width, height = measure(label, font)
+        left, upper = polygon.min(axis=0)
+        x = min(max(int(left) + pad, pad), image.shape[1] - width - pad)
+        y = min(max(int(upper), top) + pad, image.shape[0] - height - pad)
+        blit_text(
+            image,
+            (x, y + height / 2),
+            label,
+            font,
+            theme.TEXT_DIM,
+            "lm",
+            opacity=theme.ZONE_LINE_ALPHA,
+        )
 
     def _draw_trails(
         self,

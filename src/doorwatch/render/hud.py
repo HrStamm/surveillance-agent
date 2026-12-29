@@ -63,12 +63,9 @@ def fit_footer(text: str) -> Font:
 
 
 def footer_lines(text: str) -> list[str]:
-    """One line while it stays readable, else the last part (the latency) goes on its own line.
-
-    The first line keeps its place either way, so nothing jumps when the latency appears.
-    """
+    """One line, unless even the smallest type is too wide: then the last part goes below."""
     head, separator, tail = text.rpartition(" · ")
-    if not separator or fit_footer(text).size >= theme.FOOTER_WRAP_PX:
+    if not separator or measure(text, fit_footer(text))[0] <= theme.FOOTER.w:
         return [text]
     return [head, tail]
 
@@ -241,12 +238,11 @@ class Hud:
         self.debug["chip_text"] = label
 
     def _activity_line(self, canvas: np.ndarray, s: HudState) -> None:
-        if (
-            s.activity != self._activity
-            and s.t - self._activity_since >= self.cfg.activity_min_hold_s - _EPS
-        ):
+        # Nothing decided any more: clear at once. The hold is between two real activities.
+        held_long = s.t - self._activity_since >= self.cfg.activity_min_hold_s - _EPS
+        if s.activity != self._activity and (s.activity is None or held_long):
             self._previous, self._activity = self._activity, s.activity
-            self._activity_since = s.t
+            self._activity_since = -math.inf if s.activity is None else s.t
             self._fade_frame = self._frame
             self._confidence, self._confidence_since = s.confidence, s.t
         elif (

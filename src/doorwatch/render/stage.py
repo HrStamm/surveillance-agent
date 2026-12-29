@@ -14,7 +14,7 @@ from doorwatch.fusion import stage as fusion_stage
 from doorwatch.io import cache, video
 from doorwatch.io.ingest import load_ingest
 from doorwatch.io.manifest import ClipSource
-from doorwatch.perception.stage import load_perception
+from doorwatch.perception.stage import load_perception, load_summary
 from doorwatch.reasoning import stage as reasoning_stage
 from doorwatch.render import theme
 from doorwatch.render.compositor import (
@@ -41,7 +41,7 @@ __all__ = [
 
 _LOCAL_BACKENDS = ("ollama", "rules")
 # Part of the render config hash: bump it when the drawing changes, so cached videos rerun.
-_RENDERER_VERSION = "provisional-1"
+_RENDERER_VERSION = "review-1"
 _EXPECTED_FPS = 30.0
 _TILE_W = 360
 _TILE_H = _TILE_W * theme.CANVAS_H // theme.CANVAS_W
@@ -108,6 +108,7 @@ def _footer(clip_id: str, variant: str | None) -> FooterInfo:
         pose_model=perception.extra["model_id"],
         reasoner_model=reasoner.extra["model"],
         reasoner_local=reasoner.extra["backend"] in _LOCAL_BACKENDS,
+        pose_fps=load_summary(clip_id).infer_fps,
     )
 
 

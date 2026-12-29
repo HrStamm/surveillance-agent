@@ -3,7 +3,6 @@
 import logging
 import warnings
 from collections.abc import Sequence
-from importlib import metadata
 from typing import Any
 
 import numpy as np
@@ -28,7 +27,7 @@ class RfdetrKeypointBackend:
             warnings.simplefilter("ignore")
             self._model: Any = RFDETRKeypointPreview(device=device or pick_device(cfg.device))
         self.device = str(self._model.model.device).split(":")[0]
-        self.model_id = f"RF-DETR Keypoint preview (rfdetr {metadata.version('rfdetr')})"
+        self.model_id = "RF-DETR Keypoint"
 
     def predict(self, frames: Sequence[np.ndarray]) -> list[PoseResult]:
         """RGB uint8 frames in, one result per frame out."""

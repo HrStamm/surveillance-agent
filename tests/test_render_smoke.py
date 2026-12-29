@@ -8,7 +8,7 @@ import pytest
 
 from doorwatch.i18n import all_strings, cue_text, fmt_seconds, state_text, ui
 from doorwatch.io.manifest import ClipSource, Zones
-from doorwatch.render import theme
+from doorwatch.render import overlays, theme
 from doorwatch.render.compositor import (
     ClipRenderInputs,
     Compositor,
@@ -163,13 +163,19 @@ def test_every_string_fits_its_box(lang):
     assert measure(long_footer, fit_footer(long_footer))[0] <= theme.FOOTER.w
 
 
-def test_long_footer_wraps_instead_of_shrinking():
-    footer = FooterInfo("RF-DETR Keypoint preview (rfdetr 1.14.2)", "gemma4:e4b", True)
-    without = footer_text(footer, None, "da")
+def test_footer_is_one_line_with_the_measured_speed():
+    footer = FooterInfo("RF-DETR Keypoint", "gemma4:e4b", True, pose_fps=19.6)
+    text = footer_text(footer, 3.5, "da")
+    assert text.startswith("Pose: RF-DETR Keypoint, 20 fps · ")
+    assert footer_lines(text) == [text]
+    plain = dataclasses.replace(footer, pose_fps=None)
+    assert footer_text(plain, None, "en").startswith("Pose: RF-DETR Keypoint · ")
+
+
+def test_footer_wraps_only_when_the_smallest_type_is_too_wide():
+    footer = FooterInfo("a-very-long-pose-model-name " * 3, "a-long-reasoner-name " * 2, True)
     lines = footer_lines(footer_text(footer, 3.5, "da"))
-    assert footer_lines(without) == [without] == lines[:1]
-    assert lines[1].startswith("svartid 3,5 s")
-    assert all(fit_footer(line).size >= theme.FOOTER_WRAP_PX for line in lines)
+    assert len(lines) == 2 and lines[1].startswith("svartid 3,5 s")
 
 
 def test_fonts_have_danish_glyphs():
@@ -390,3 +396,59 @@ def test_rendering_is_not_slow(inputs, frames, cfg):
     start = time.perf_counter()
     _render(inputs, frames, cfg, 30)
     assert time.perf_counter() - start < 6.0
+
+
+def test_idle_frame_with_a_candidate_reads_as_analysing(inputs, frames, cfg):
+    person = inputs.perception[0].persons[0]
+    early = inputs.perception[0].model_copy(update={"persons": [], "provisional": [person]})
+    changed = dataclasses.replace(inputs, perception=[early, *inputs.perception[1:]])
+    frame, debug = _render(changed, frames, cfg, 1)[0]
+    assert inputs.states[0].state is State.IDLE and not inputs.states[0].analysing
+    assert debug["chip_text"] == state_text(State.IDLE, cfg.render.lang, analysing=True)
+    assert debug["chip"] == debug["timeline"] == theme.NEUTRAL
+    assert tuple(frame[theme.TIMELINE_BAR.cy, debug["playhead_x"] - 1]) == theme.NEUTRAL
+    assert _render(inputs, frames, cfg, 1)[0][1]["chip"] == theme.TEXT_DIM
+
+
+def test_activity_clears_at_once_but_holds_between_activities(inputs, frames, cfg):
+    def activity(i: int) -> Activity | None:
+        # source frames at 24 fps: waiting, then leaving, then nothing decided
+        return Activity.WAITING if i < 4 else Activity.LEAVING if i < 8 else None
+
+    states = [
+        inputs.states[30].model_copy(update={"activity": activity(i), "frame_idx": i})
+        for i in range(N_SRC)
+    ]
+    out = _render(dataclasses.replace(inputs, states=states), frames, cfg, 20)
+    shown = [debug["activity"] for _, debug in out]
+    cleared = next(j for j in range(20) if source_index(j, 30, SRC_FPS) >= 8)
+    assert shown[:cleared] == [Activity.WAITING] * cleared  # LEAVING is held back
+    assert shown[cleared:] == [None] * (20 - cleared)
+
+
+def test_zone_label_only_with_an_entry_zone(monkeypatch):
+    labels: list[str] = []
+    real = overlays.blit_text
+
+    def spy(canvas, xy, text, *args, **kwargs):
+        labels.append(text)
+        real(canvas, xy, text, *args, **kwargs)
+
+    monkeypatch.setattr(overlays, "blit_text", spy)
+    zone = Zones(entry=[(100, 100), (300, 100), (300, 300)], lock=None)
+    for zones, lang in ((NO_ZONES, "da"), (zone, "da"), (zone, "en")):
+        overlay = VideoOverlay(trail_s=0, min_keypoint_conf=0.3, hold_lost_frames=3, lang=lang)
+        image = overlay.draw(
+            np.zeros((360, 640, 3), np.uint8),
+            [],
+            state=State.IDLE,
+            analysing=False,
+            t=0.0,
+            scale=1.0,
+            zones=zones,
+            active_cues=[],
+            alert=None,
+            flash_progress=1.0,
+        )
+        assert (image[108:125, 108:180].max() > 0) == (zones.entry is not None)
+    assert labels == ["INDGANG", "ENTRY"]
