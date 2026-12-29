@@ -162,6 +162,8 @@ class WindowDecision(_Contract):
     dropped_before: int = 0  # stride ticks skipped since the previous window (model busy)
     cue_hints: str = ""  # the hint line that was given to the model
     cropped: bool = False  # whether the frames were cropped around the people
+    prompt_tokens: int | None = None  # of the last model call, when the backend reports it
+    output_tokens: int | None = None
 
 
 class FrameState(_Contract):
