@@ -15,7 +15,6 @@ from doorwatch.cues.features import FeatureExtractor, TrackFeatures
 from doorwatch.schemas import CueEvent, CueName, FramePerception, Person
 
 _EPS = 1e-9  # tolerance for float frame times
-_CROUCH_BASELINE_S = 1.0  # measurements needed before the hip ratio is trusted; not in CuesConfig
 
 
 class _Gate:
@@ -119,6 +118,7 @@ class CueEngine:
         # Zones describe a fixed view, so a moving camera has none.
         self._features = FeatureExtractor(
             min_keypoint_conf,
+            cues_cfg,
             entry=entry if self._static else None,
             lock=lock if self._static else None,
         )
@@ -236,7 +236,7 @@ class CueEngine:
                 track.max_hip = max(track.max_hip, f.hip_height_norm)
             low = (
                 track.first_hip_t is not None
-                and f.t - track.first_hip_t >= _CROUCH_BASELINE_S - _EPS
+                and f.t - track.first_hip_t >= cfg.crouch_history_s - _EPS
                 and f.hip_height_norm < cfg.crouch_hip_ratio * track.max_hip
             )
         return bent or low

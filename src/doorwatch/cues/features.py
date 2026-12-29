@@ -5,12 +5,9 @@ from collections.abc import Sequence
 from dataclasses import dataclass, field
 from statistics import median
 
+from doorwatch.config import CuesConfig
 from doorwatch.cues import geometry as g
 from doorwatch.schemas import FramePerception, Person
-
-# Neither window is in CuesConfig.
-TORSO_WINDOW_S = 1.0  # median window, so that one bad frame cannot distort the normalisation
-BODY_SPEED_WINDOW_S = 0.5  # causal averaging window for the body speed
 
 LIMBS: dict[str, int] = {
     "left_wrist": g.L_WRIST,
@@ -55,10 +52,12 @@ class FeatureExtractor:
     def __init__(
         self,
         min_keypoint_conf: float,
+        cues_cfg: CuesConfig,
         entry: Sequence[g.Point] | None = None,
         lock: Sequence[g.Point] | None = None,
     ) -> None:
         self._min_conf = min_keypoint_conf
+        self._cfg = cues_cfg
         self._entry = entry
         self._lock = lock
         self._tracks: dict[int, _Memory] = {}
@@ -79,7 +78,7 @@ class FeatureExtractor:
             if measured is not None:
                 history = memory.torso_history
                 history.append((t, measured))
-                while history[0][0] <= t - TORSO_WINDOW_S:
+                while history[0][0] <= t - self._cfg.torso_window_s:
                     history.popleft()
                 memory.torso = median(length for _, length in history)
 
@@ -142,7 +141,7 @@ class FeatureExtractor:
         else:
             step = hip
         memory.steps.append((t, dt, *step))
-        while memory.steps[0][0] <= t - BODY_SPEED_WINDOW_S:
+        while memory.steps[0][0] <= t - self._cfg.body_speed_window_s:
             memory.steps.popleft()
         # Net displacement over the window, so that keypoint jitter cancels out.
         span = sum(s[1] for s in memory.steps)

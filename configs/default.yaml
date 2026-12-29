@@ -21,9 +21,11 @@ perception:
   min_track_age_s: 0.25         # a track is reported only after it has existed this long
   hold_lost_frames: 3           # frames a lost track keeps its last pose (fading) before it disappears
   motion_downscale_px: 160      # frame width used when computing the motion score
+  skeleton_min_joints: 8        # joints above min_keypoint_conf for a pose to count as a skeleton (pose coverage)
   tracker:
     lost_track_buffer_s: 1.5            # how long ByteTrack remembers a track it lost
     track_activation_threshold: 0.5     # detection confidence needed to start a track
+    high_conf_det_threshold: 0.5        # ByteTrack's high/low split; in trackers 2.7 only detections at or above it can start a track
     minimum_consecutive_frames: 2       # detections in a row before a track is confirmed
   one_euro:
     min_cutoff: 1.0             # Hz, cutoff at rest. Lower = smoother but laggier
@@ -49,6 +51,9 @@ cues:
   hands_at_lock_s: 1.5          # how long a wrist must stay inside the lock zone
   motion_trigger: 0.02          # motion score above this with no confirmed track raises motion_no_person
   release_s: 0.5                # a cue ends only after its condition has been false this long (keeps chips from flickering)
+  torso_window_s: 1.0           # torso length is the median over this much history, so one bad frame cannot blow up the scale
+  body_speed_window_s: 0.5      # body speed is the net displacement over this much history
+  crouch_history_s: 1.0         # the hip-ratio crouch test needs this much history of the track first
 
 reasoner:
   backend: ollama               # ollama | anthropic | rules

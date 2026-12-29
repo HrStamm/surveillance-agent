@@ -127,11 +127,11 @@ def test_yaw_and_foot_point(pose):
     assert g.foot_point(person, 0.95)[1] == person.box_xyxy[3]
 
 
-def test_features_zones_are_unknown_without_polygons(pose):
+def test_features_zones_are_unknown_without_polygons(pose, cfg):
     frame = seq([pose(300.0)])[0]
-    (bare,) = FeatureExtractor(0.3).step(frame)
+    (bare,) = FeatureExtractor(0.3, cfg.cues).step(frame)
     assert bare.in_entry is None and bare.wrist_in_lock is None
-    (zoned,) = FeatureExtractor(0.3, entry=ENTRY, lock=LOCK).step(frame)
+    (zoned,) = FeatureExtractor(0.3, cfg.cues, entry=ENTRY, lock=LOCK).step(frame)
     assert zoned.in_entry is True and zoned.wrist_in_lock is False
 
 

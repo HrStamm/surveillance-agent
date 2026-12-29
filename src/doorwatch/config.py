@@ -33,6 +33,7 @@ class TrackerConfig(_Section):
     lost_track_buffer_s: Positive
     track_activation_threshold: Unit
     minimum_consecutive_frames: PositiveInt
+    high_conf_det_threshold: Unit
 
 
 class OneEuroConfig(_Section):
@@ -48,6 +49,7 @@ class PerceptionConfig(_Section):
     det_threshold: Unit
     batch_size: PositiveInt
     min_keypoint_conf: Unit
+    skeleton_min_joints: Annotated[int, Field(ge=1, le=17)]
     min_track_age_s: NonNegative
     hold_lost_frames: NonNegativeInt
     motion_downscale_px: PositiveInt
@@ -73,6 +75,9 @@ class CuesConfig(_Section):
     hands_at_lock_s: Positive
     motion_trigger: Unit
     release_s: NonNegative
+    torso_window_s: Positive
+    body_speed_window_s: Positive
+    crouch_history_s: Positive
 
 
 class ReasonerConfig(_Section):
