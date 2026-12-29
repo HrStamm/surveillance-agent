@@ -68,7 +68,16 @@ Privacy
 
 ## Library pitfalls we actually hit
 
-(Filled in during the build.)
+- `trackers` 2.7: `lost_track_buffer` counts 30 fps frames whatever the clip's rate, and only detections at or
+  above `high_conf_det_threshold` can start a track. `sv.ByteTrack` is gone, use `trackers.ByteTrackTracker`.
+- The tracker returns rows in another order and with id -1 for unconfirmed ones. Carry `src_idx` through it.
+- RF-DETR Keypoint: people are `class_id` 1, and one person can come back as several overlapping boxes.
+  `suppress_duplicates` in `perception/tracking.py` merges them before tracking. Do not remove it.
+- Ollama enforces the enum of a JSON schema but not numeric ranges. Validation and the retry catch those.
+- `imageio-ffmpeg` has no ffprobe. `io/video.py` falls back to parsing ffmpeg output.
+- ffmpeg 9 ignores `-color_primaries` and `-color_trc` on output; `VideoWriter` tags BT.709 with `setparams`.
+- Library progress bars use carriage returns: pipe through `tr '\r' '\n'` before `tail` or `grep`.
+- The shell is zsh: an unquoted `$var` is not split into words.
 
 ## Git workflow
 
