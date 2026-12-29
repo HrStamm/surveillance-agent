@@ -1,6 +1,8 @@
 """The `doorwatch` command line. Thin: parses arguments and calls library code."""
 
 import logging
+from collections.abc import Sequence
+from enum import StrEnum
 from pathlib import Path
 from typing import Annotated, Any
 
@@ -11,7 +13,15 @@ from rich.logging import RichHandler
 from rich.table import Table
 from rich.text import Text
 
+from doorwatch import paths
 from doorwatch.config import Config, load_config
+from doorwatch.io.manifest import (
+    ClipSource,
+    Manifest,
+    holdout_ids,
+    load_manifest,
+    select_sources,
+)
 
 app = typer.Typer(
     no_args_is_help=True,
@@ -26,6 +36,25 @@ SetOption = Annotated[
     list[str] | None,
     typer.Option("--set", metavar="KEY=VALUE", help="Override a dotted config key. Repeatable."),
 ]
+
+
+class Split(StrEnum):
+    DEV = "dev"
+    HOLDOUT = "holdout"
+    ALL = "all"
+
+
+ClipOption = Annotated[
+    list[str] | None,
+    typer.Option("--clip", "-c", help="Clip id. Repeatable. Wins over --split."),
+]
+SplitOption = Annotated[Split, typer.Option("--split", help="Which clips to process.")]
+ManifestOption = Annotated[
+    Path | None, typer.Option("--manifest", help="Clip manifest (default: configs/clips.yaml).")
+]
+# Spec 7.4: a clip below either of these is flagged by `probe`.
+MIN_DURATION_S = 8.0
+MIN_SHORT_SIDE_PX = 720
 
 
 @app.callback()
@@ -80,4 +109,172 @@ def doctor(config: ConfigOption = None, sets: SetOption = None) -> None:
     warnings = sum(check.status == "warn" for check in checks)
     console.print(f"{len(checks)} checks: {errors} errors, {warnings} warnings")
     if errors:
+        raise typer.Exit(code=1)
+
+
+def _load_clips(path: Path | None) -> Manifest:
+    try:
+        return load_manifest(path or paths.manifest_path())
+    except (OSError, ValueError, yaml.YAMLError) as exc:
+        raise typer.BadParameter(f"could not load manifest: {exc}") from exc
+
+
+def _select(manifest: Manifest, clips: Sequence[str] | None, split: Split) -> list[ClipSource]:
+    try:
+        return select_sources(manifest, clip_ids=clips or None, split=split.value)
+    except KeyError as exc:
+        raise typer.BadParameter(f"unknown clip id: {exc.args[0]}", param_hint="--clip") from exc
+
+
+def _guard_holdout(
+    manifest: Manifest, sources: Sequence[ClipSource], holdout_run: bool
+) -> list[ClipSource]:
+    """Drop holdout clips unless this is a holdout run (spec 2.1, rule 5)."""
+    if holdout_run:
+        return list(sources)
+    holdout = holdout_ids(manifest)
+    skipped = [s.id for s in sources if s.id in holdout]
+    if skipped:
+        line = f"skipping holdout clips (use --holdout-run): {', '.join(skipped)}"
+        Console().print(Text(line, "yellow"), soft_wrap=True)
+    return [s for s in sources if s.id not in holdout]
+
+
+def _table(*headers: str) -> Table:
+    table = Table()
+    for header in headers:
+        table.add_column(header, overflow="fold")
+    return table
+
+
+@app.command()
+def fetch(
+    clips: ClipOption = None,
+    split: SplitOption = Split.ALL,
+    manifest: ManifestOption = None,
+    config: ConfigOption = None,
+    sets: SetOption = None,
+) -> None:
+    """Download the clips that have a download URL and no local file."""
+    from doorwatch.io.fetch import fetch_all
+
+    _load_cfg(config, sets)  # nothing to configure, but a bad config still fails early
+    results = fetch_all(_select(_load_clips(manifest), clips, split))
+
+    table = _table("clip", "status", "HTTP", "MB", "sha256")
+    for r in results:
+        table.add_row(
+            Text(r.clip_id),
+            r.status,
+            "-" if r.http_status is None else str(r.http_status),
+            "-" if r.n_bytes is None else f"{r.n_bytes / 1e6:.1f}",
+            r.sha256 or "-",
+        )
+    console = Console()
+    console.print(table)
+
+    def line(text: str, style: str = "") -> None:
+        console.print(Text(text, style), soft_wrap=True)  # unwrapped, so it can be pasted
+
+    for r in results:
+        if r.status in ("downloaded", "exists"):
+            line(f"{r.clip_id}  sha256: {r.sha256}")
+    missing = [r for r in results if r.status in ("no_url", "refused", "error")]
+    if missing:
+        line("MISSING FILES:", "bold yellow")
+        for r in missing:
+            line(f"  {r.clip_id}  {r.status}  {r.path}  {r.detail}".rstrip())
+    mismatched = [r for r in results if r.status == "sha_mismatch"]
+    for r in mismatched:
+        line(f"SHA MISMATCH: {r.clip_id}  got {r.sha256}; {r.detail}", "bold red")
+    if mismatched:
+        raise typer.Exit(code=1)
+
+
+@app.command()
+def ingest(
+    clips: ClipOption = None,
+    split: SplitOption = Split.ALL,
+    force: Annotated[bool, typer.Option("--force", help="Ignore the cache.")] = False,
+    manifest: ManifestOption = None,
+    config: ConfigOption = None,
+    sets: SetOption = None,
+) -> None:
+    """Write the normalised copy of each clip that later stages read."""
+    from doorwatch.io.ingest import is_cached, run_ingest
+
+    cfg = _load_cfg(config, sets)
+    table = _table("clip", "source", "fps", "normalised", "fps", "frames", "seconds", "result")
+    skipped: list[str] = []
+    for clip in _select(_load_clips(manifest), clips, split):
+        try:
+            cached = not force and is_cached(clip, cfg)
+            record = run_ingest(clip, cfg, force=force)
+        except FileNotFoundError as exc:
+            skipped.append(str(exc))
+            table.add_row(Text(clip.id), *["-"] * 6, Text("missing", "red"))
+            continue
+        src, out = record.source, record.video
+        table.add_row(
+            Text(clip.id),
+            f"{src.width}x{src.height}",
+            f"{src.fps:.2f}",
+            f"{out.width}x{out.height}",
+            f"{out.fps:.2f}",
+            str(out.n_frames),
+            f"{out.duration_s:.2f}",
+            "cached" if cached else "new",
+        )
+    _print_with_skipped(table, skipped)
+
+
+@app.command()
+def probe(
+    clips: ClipOption = None,
+    split: SplitOption = Split.ALL,
+    manifest: ManifestOption = None,
+    config: ConfigOption = None,
+    sets: SetOption = None,
+) -> None:
+    """Write the vetting sheets, ingesting first where needed."""
+    from doorwatch.io.ingest import run_ingest
+    from doorwatch.io.vetting import write_vetting
+
+    cfg = _load_cfg(config, sets)
+    table = _table("clip", "size", "fps", "frames", "seconds", "audio", "sheet", "note")
+    skipped: list[str] = []
+    for clip in _select(_load_clips(manifest), clips, split):
+        try:
+            record = run_ingest(clip, cfg)
+        except FileNotFoundError as exc:
+            skipped.append(str(exc))
+            table.add_row(Text(clip.id), *["-"] * 6, Text("missing", "red"))
+            continue
+        sheet, _grid = write_vetting(clip.id, paths.source_video_path(clip.id))
+        out = record.video
+        notes = []
+        if out.duration_s < MIN_DURATION_S:
+            notes.append(f"under {MIN_DURATION_S:g} s")
+        if min(out.width, out.height) < MIN_SHORT_SIDE_PX:
+            notes.append(f"under {MIN_SHORT_SIDE_PX}p")
+        table.add_row(
+            Text(clip.id),
+            f"{out.width}x{out.height}",
+            f"{out.fps:.2f}",
+            str(out.n_frames),
+            f"{out.duration_s:.2f}",
+            "yes" if record.source.has_audio else "no",
+            Text(str(sheet)),
+            Text(", ".join(notes), "yellow"),
+        )
+    _print_with_skipped(table, skipped)
+
+
+def _print_with_skipped(table: Table, skipped: Sequence[str]) -> None:
+    """Print the table, then why clips were skipped; exit 1 if any was."""
+    console = Console()
+    console.print(table)
+    for reason in skipped:
+        console.print(Text(reason, "red"), soft_wrap=True)
+    if skipped:
         raise typer.Exit(code=1)
