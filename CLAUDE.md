@@ -13,6 +13,7 @@ The full specification is `docs/BUILD_SPEC.md`. It is never edited. Deviations g
 uv sync                         # install (Python 3.12, everything goes through uv)
 uv run doorwatch doctor         # environment check; every later step assumes it passes
 uv run doorwatch all            # rebuild everything for the dev clips (--holdout-run adds the holdout clips)
+uv run doorwatch eval           # evaluate from cached states; the only command that reads expected labels
 uv run pytest -q                # tests: no footage, no model weights, no Ollama needed
 uv run ruff check .             # lint
 uv run ruff format <files>      # format only the files you touched
@@ -33,6 +34,8 @@ uv run ruff format <files>      # format only the files you touched
 
 Contracts: `src/doorwatch/schemas.py`. Config: `configs/default.yaml` mirrored by `config.py`. Paths: `paths.py` only.
 Each stage package has a `stage.py` with the runner that `cli.py` calls. `cli.py` stays thin.
+A stage never runs its upstream stage: it refuses with `StaleUpstreamError` and names the command to run.
+Caches do not see code changes. After changing stage code, rerun that stage with `--force`.
 
 ## Rules that are not negotiable
 
@@ -42,6 +45,8 @@ Honesty
 - One configuration for all clips. No clip ids anywhere in `src/` or in prompt files.
 - Stage code never sees `expected` or `split` from the manifest. Stages get a `ClipSource`. Only `eval` reads `expected`.
 - Holdout clips: `reason`, `fuse` and `all` skip them unless `--holdout-run` is given. Tune on dev clips only.
+- The holdout run was made on 2026-12-29 (`outputs/eval/holdout_runs.jsonl`). Do not change decision logic,
+  prompts or thresholds and rerun it: a new evaluation needs new clips, not a second try on these.
 - Every number on screen or in the report is computed from cached pipeline output. Nothing is typed in.
 - Counts, not percentages ("3 of 4 clips"). Failures stay in the report. Staged footage is labelled as staged.
 
@@ -81,9 +86,12 @@ Privacy
 
 ## Git workflow
 
-The bootstrap build is in progress and is committed directly on `main`. `docs/PROGRESS.md` says whether
-bootstrap is finished (`Bootstrap: in progress` or `Bootstrap: done`). Only the orchestrator runs git commands
-that write. Never commit `data/raw/`, `outputs/`, `docs/`, model weights or `.env`.
+The bootstrap build is finished. This repo has history, so every change, however small, follows these rules:
+
+1. Never commit on `main`. Start from an up-to-date `main` (`git switch main`, then `git pull --ff-only` if there is a remote) and create a branch: `git switch -c <type>/<short-slug>`, where type is feat, fix, chore, docs or refactor.
+2. Commit regularly: after every completed step that leaves the tests green. Small commits with Conventional Commit messages, so the owner can follow the work commit by commit.
+3. Never merge, never force-push, never rewrite history, never open a pull request. When the task is done, push the branch if a remote exists and tell the owner the branch name. The owner opens the pull request and merges it himself.
+4. Never commit `data/raw/`, `outputs/`, model weights or `.env`.
 
 ## Who does what
 
