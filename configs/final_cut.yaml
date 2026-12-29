@@ -17,10 +17,10 @@ transition_frames: 6        # cross-fade between segments and into the end card
 poster_after_alert_s: 0.5   # the poster is the frame this long after the alert
 
 segments:
-  - clip_id: null           # the positive clip, chosen at M8
+  - clip_id: mixkit_31372   # staged break-in, dev clip: the only break-in clip that reached ALERT
     end_s: 9.0
     tag: "KLIP 1"
-  - clip_id: null           # the negative clip
+  - clip_id: mixkit_31138   # delivery, holdout clip: stayed NORMAL
     end_s: 5.0
     tag: "KLIP 2"
 
