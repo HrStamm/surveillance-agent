@@ -9,8 +9,14 @@
 # Licence labels were read on the live clip pages on 2026-12-29. Every page
 # showed exactly one label, "Mixkit Stock Video Free License".
 #
-# STATUS: candidates before vetting. camera, zones, use_range_s, split and
-# expected are provisional until the freeze at the end of M1.
+# FROZEN on 2026-12-29, before the reasoner ran on anything: the split, the
+# expected labels and the zones below. Never move a clip between dev and holdout.
+# Labels were written by the orchestrator from contact sheets and frame strips
+# (labelled_by: orchestrator) and are for the owner to review.
+#
+# evident_at_s: the first moment a careful human viewer would call it, to 0.5 s.
+# person_in_view_s: time ranges in which a human sees a person in the picture
+# (null = the whole clip). Used only for the pose coverage number.
 
 clips:
   - id: mixkit_31372
@@ -24,17 +30,18 @@ clips:
       sha256: 50cc45dd49ff65b573eb2cbb705408805a0fec5d16a74b7fcb7e8dd9ef043d86
     staged: true
     camera: static
-    baked_overlay: false
+    baked_overlay: true
     use_range_s: null
     zones:
-      entry: null
-      lock: null
+      entry: [[290, 300], [520, 300], [560, 480], [300, 480]]
+      lock: [[255, 220], [320, 220], [320, 295], [255, 295]]
     split: dev
     expected:
       max_state: ALERT
-      evident_at_s: null
+      evident_at_s: 2.0
       labelled_by: orchestrator
-    notes: ""
+      person_in_view_s: null
+    notes: "Black and white fisheye room camera with CCTV graphics baked in (CAM 2, clock, corner marks). Two masked people fill a backpack by flashlight and run off. Entry zone: floor in front of the two doors, top left. Lock zone: handle of the left door."
 
   - id: mixkit_31375
     file: data/raw/mixkit_31375.mp4
@@ -46,7 +53,7 @@ clips:
       publish_ok: true
       sha256: 1becb7458f1cf15b09b150c940ccf5ba817cf782501d948e7a9c76e03ba3825a
     staged: true
-    camera: static
+    camera: moving
     baked_overlay: false
     use_range_s: null
     zones:
@@ -55,9 +62,10 @@ clips:
     split: dev
     expected:
       max_state: SUSPICIOUS
-      evident_at_s: null
+      evident_at_s: 3.0
       labelled_by: orchestrator
-    notes: ""
+      person_in_view_s: [[2.0, 11.46]]
+    notes: "Shot from inside through a glass door at night. A masked person with a flashlight comes to the glass and peers in, shading the eyes. Waist up only. The camera reframes during the first seconds."
 
   - id: mixkit_31155
     file: data/raw/mixkit_31155.mp4
@@ -69,7 +77,7 @@ clips:
       publish_ok: true
       sha256: 8af042789d7ba6b08a30e0fbb70f6565572a5a2643ec72ce542c19d7d15f822a
     staged: true
-    camera: static
+    camera: moving
     baked_overlay: false
     use_range_s: null
     zones:
@@ -80,7 +88,32 @@ clips:
       max_state: NORMAL
       evident_at_s: null
       labelled_by: orchestrator
-    notes: ""
+      person_in_view_s: null
+    notes: "Daylight, from behind a courier at a wooden front door: rings, waits, the door opens, hands over a box. Waist up, from behind. The camera follows."
+
+  - id: mixkit_31137
+    file: data/raw/mixkit_31137.mp4
+    source:
+      page: https://mixkit.co/free-stock-video/postman-delivering-envelopes-to-a-person-at-home-31137/
+      download: https://assets.mixkit.co/videos/31137/31137-720.mp4
+      licence: "Mixkit Stock Video Free License"
+      licence_checked: 2026-12-29
+      publish_ok: true
+      sha256: 459c3a7ac2bb5d12b902487988d87ed5da4b758187004f1e4b29ba385925e74b
+    staged: true
+    camera: static
+    baked_overlay: false
+    use_range_s: null
+    zones:
+      entry: [[0, 360], [1280, 360], [1280, 760], [0, 760]]
+      lock: null
+    split: dev
+    expected:
+      max_state: NORMAL
+      evident_at_s: null
+      labelled_by: orchestrator
+      person_in_view_s: [[0.0, 9.5]]
+    notes: "Daylight doorstep close-up: a postman hands envelopes and a tablet to someone whose hands reach in from the right. Shoulders to waist, head mostly out of frame. Entry zone: the doorstep, which is the whole lower half of the picture."
 
   - id: mixkit_31377
     file: data/raw/mixkit_31377.mp4
@@ -92,7 +125,7 @@ clips:
       publish_ok: true
       sha256: 1b5f03ab6ba006f5a26f6cab1edd0b9daacc31b8cb3191be001571f021b6ce85
     staged: true
-    camera: static
+    camera: moving
     baked_overlay: false
     use_range_s: null
     zones:
@@ -101,32 +134,10 @@ clips:
     split: holdout
     expected:
       max_state: ALERT
-      evident_at_s: null
+      evident_at_s: 3.0
       labelled_by: orchestrator
-    notes: ""
-
-  - id: mixkit_31379
-    file: data/raw/mixkit_31379.mp4
-    source:
-      page: https://mixkit.co/free-stock-video/silent-thief-leaning-out-of-a-house-window-31379/
-      download: https://assets.mixkit.co/videos/31379/31379-720.mp4
-      licence: "Mixkit Stock Video Free License"
-      licence_checked: 2026-12-29
-      publish_ok: true
-      sha256: ccfa750a84839f58e2b9fb2e77cda1435b066e4f95ebda427fe988eb091aecf9
-    staged: true
-    camera: static
-    baked_overlay: false
-    use_range_s: null
-    zones:
-      entry: null
-      lock: null
-    split: holdout
-    expected:
-      max_state: ALERT
-      evident_at_s: null
-      labelled_by: orchestrator
-    notes: ""
+      person_in_view_s: [[0.0, 11.5]]
+    notes: "Dark interior. A masked person comes down a spiral staircase carrying objects and leaves at the bottom. Full body. The camera tilts down slowly."
 
   - id: mixkit_31376
     file: data/raw/mixkit_31376.mp4
@@ -147,9 +158,34 @@ clips:
     split: holdout
     expected:
       max_state: ALERT
-      evident_at_s: null
+      evident_at_s: 1.0
       labelled_by: orchestrator
-    notes: ""
+      person_in_view_s: null
+    notes: "Very dark interior close-up. A masked person goes through a bag, blue light comes on, the person looks up and raises both hands. Upper body only. No door or window in view, so no zones."
+
+  - id: mixkit_31379
+    file: data/raw/mixkit_31379.mp4
+    source:
+      page: https://mixkit.co/free-stock-video/silent-thief-leaning-out-of-a-house-window-31379/
+      download: https://assets.mixkit.co/videos/31379/31379-720.mp4
+      licence: "Mixkit Stock Video Free License"
+      licence_checked: 2026-12-29
+      publish_ok: true
+      sha256: ccfa750a84839f58e2b9fb2e77cda1435b066e4f95ebda427fe988eb091aecf9
+    staged: true
+    camera: moving
+    baked_overlay: false
+    use_range_s: null
+    zones:
+      entry: null
+      lock: null
+    split: holdout
+    expected:
+      max_state: SUSPICIOUS
+      evident_at_s: 1.0
+      labelled_by: orchestrator
+      person_in_view_s: [[0.5, 12.58]]
+    notes: "Night, outside a barred window. A masked person shines a flashlight through the glass and peers in. Head and shoulders only. The camera pans during the first two seconds. Labelled SUSPICIOUS, not ALERT as the spec proposed from the title: no forcing, climbing or taking is visible."
 
   - id: mixkit_31138
     file: data/raw/mixkit_31138.mp4
@@ -161,7 +197,7 @@ clips:
       publish_ok: true
       sha256: 70dd8f0adbddd9fa287a675868ac067d87944a9ba49e6405beec3b05d91d1136
     staged: true
-    camera: static
+    camera: moving
     baked_overlay: false
     use_range_s: null
     zones:
@@ -172,53 +208,8 @@ clips:
       max_state: NORMAL
       evident_at_s: null
       labelled_by: orchestrator
-    notes: ""
-
-  - id: mixkit_31380
-    file: data/raw/mixkit_31380.mp4
-    source:
-      page: https://mixkit.co/free-stock-video/mugger-opening-the-lock-at-night-31380/
-      download: https://assets.mixkit.co/videos/31380/31380-720.mp4
-      licence: "Mixkit Stock Video Free License"
-      licence_checked: 2026-12-29
-      publish_ok: true
-      sha256: 810019db266ffc7e258f0368f873b8130a1bbc242a33d5d39ae1f4b779df80e2
-    staged: true
-    camera: static
-    baked_overlay: false
-    use_range_s: null
-    zones:
-      entry: null
-      lock: null
-    split: holdout
-    expected:
-      max_state: ALERT
-      evident_at_s: null
-      labelled_by: orchestrator
-    notes: "Spare candidate. Tagged close-up on Mixkit, may fail vetting."
-
-  - id: mixkit_31214
-    file: data/raw/mixkit_31214.mp4
-    source:
-      page: https://mixkit.co/free-stock-video/mail-delivery-with-digital-signature-31214/
-      download: https://assets.mixkit.co/videos/31214/31214-720.mp4
-      licence: "Mixkit Stock Video Free License"
-      licence_checked: 2026-12-29
-      publish_ok: true
-      sha256: cc32208a93be8d2a40d8f46c99401bbca0b2e1d6dc84333687c2db2d6805d3ef
-    staged: true
-    camera: static
-    baked_overlay: false
-    use_range_s: null
-    zones:
-      entry: null
-      lock: null
-    split: dev
-    expected:
-      max_state: NORMAL
-      evident_at_s: null
-      labelled_by: orchestrator
-    notes: "Extra negative from the same delivery series."
+      person_in_view_s: null
+    notes: "Daylight, outside a house. A courier steadies a large box on a hand truck and wheels it away. Knees up. The framing drifts slightly."
 
   - id: mixkit_31297
     file: data/raw/mixkit_31297.mp4
@@ -230,7 +221,7 @@ clips:
       publish_ok: true
       sha256: 69040195cac60380f3f67640b37d12360a5d00e23727a8b0b786c27a4632696c
     staged: true
-    camera: static
+    camera: moving
     baked_overlay: false
     use_range_s: null
     zones:
@@ -241,27 +232,5 @@ clips:
       max_state: NORMAL
       evident_at_s: null
       labelled_by: orchestrator
-    notes: "Extra negative from the same delivery series."
-
-  - id: mixkit_31137
-    file: data/raw/mixkit_31137.mp4
-    source:
-      page: https://mixkit.co/free-stock-video/postman-delivering-envelopes-to-a-person-at-home-31137/
-      download: https://assets.mixkit.co/videos/31137/31137-720.mp4
-      licence: "Mixkit Stock Video Free License"
-      licence_checked: 2026-12-29
-      publish_ok: true
-      sha256: 459c3a7ac2bb5d12b902487988d87ed5da4b758187004f1e4b29ba385925e74b
-    staged: true
-    camera: static
-    baked_overlay: false
-    use_range_s: null
-    zones:
-      entry: null
-      lock: null
-    split: holdout
-    expected:
-      max_state: NORMAL
-      evident_at_s: null
-      labelled_by: orchestrator
-    notes: "Extra negative from the same delivery series."
+      person_in_view_s: null
+    notes: "Daylight, by a hedge. A courier hands a phone for a signature and a parcel to a woman, who walks off with it. Two people, waist up. Handheld framing."
