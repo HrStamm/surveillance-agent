@@ -1,0 +1,26 @@
+/docs
+
+# Footage and everything generated: never committed.
+# The stock licences forbid redistributing the raw files.
+data/raw/
+outputs/
+
+# Python
+.venv/
+__pycache__/
+*.py[cod]
+*.egg-info/
+.ruff_cache/
+.pytest_cache/
+
+# Secrets
+.env
+
+# Model weights
+*.pt
+*.pth
+*.onnx
+
+# OS and local tooling
+.DS_Store
+graphify-out/
