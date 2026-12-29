@@ -1,0 +1,109 @@
+"""Every path of the repo in one place. Nothing here touches the disk except `ensure_dir`."""
+
+import os
+from pathlib import Path
+
+from doorwatch.schemas import Stage
+
+
+def repo_root() -> Path:
+    env = os.environ.get("DOORWATCH_ROOT")
+    if env:
+        return Path(env).resolve()
+    for parent in Path(__file__).resolve().parents:
+        if (parent / "pyproject.toml").is_file():
+            return parent
+    raise RuntimeError("no pyproject.toml above the package; set DOORWATCH_ROOT")
+
+
+def resolve(path: str | Path) -> Path:
+    """Make a repo-relative path from a YAML file absolute. Absolute paths pass through."""
+    path = Path(path)
+    return path if path.is_absolute() else repo_root() / path
+
+
+def ensure_dir(path: Path) -> Path:
+    path.mkdir(parents=True, exist_ok=True)
+    return path
+
+
+def outputs_dir() -> Path:
+    env = os.environ.get("DOORWATCH_OUTPUTS")
+    return Path(env).resolve() if env else repo_root() / "outputs"
+
+
+def configs_dir() -> Path:
+    return repo_root() / "configs"
+
+
+def default_config_path() -> Path:
+    return configs_dir() / "default.yaml"
+
+
+def manifest_path() -> Path:
+    return configs_dir() / "clips.yaml"
+
+
+def final_cut_config_path() -> Path:
+    return configs_dir() / "final_cut.yaml"
+
+
+def prompts_dir() -> Path:
+    return configs_dir() / "prompts"
+
+
+def fonts_dir() -> Path:
+    return repo_root() / "assets" / "fonts"
+
+
+def raw_dir() -> Path:
+    return repo_root() / "data" / "raw"
+
+
+def vetting_dir(clip_id: str) -> Path:
+    return outputs_dir() / "vetting" / clip_id
+
+
+def cache_dir(clip_id: str, variant: str | None = None) -> Path:
+    base = outputs_dir() / "cache" / clip_id
+    return base / "variants" / variant if variant else base
+
+
+def source_video_path(clip_id: str) -> Path:
+    return cache_dir(clip_id) / "source.mp4"
+
+
+def stage_path(clip_id: str, stage: Stage, ext: str = "jsonl", variant: str | None = None) -> Path:
+    return cache_dir(clip_id, variant) / f"{stage.value}.{ext}"
+
+
+def stage_meta_path(clip_id: str, stage: Stage, variant: str | None = None) -> Path:
+    return cache_dir(clip_id, variant) / f"{stage.value}.meta.json"
+
+
+def render_dir() -> Path:
+    return outputs_dir() / "render"
+
+
+def render_path(clip_id: str) -> Path:
+    return render_dir() / f"{clip_id}.mp4"
+
+
+def eval_dir() -> Path:
+    return outputs_dir() / "eval"
+
+
+def holdout_log_path() -> Path:
+    return eval_dir() / "holdout_runs.jsonl"
+
+
+def final_dir() -> Path:
+    return outputs_dir() / "final"
+
+
+def final_video_path() -> Path:
+    return final_dir() / "doorwatch_4x5.mp4"
+
+
+def poster_path() -> Path:
+    return final_dir() / "poster.png"
