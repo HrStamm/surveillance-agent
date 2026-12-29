@@ -15,13 +15,13 @@ ingest:
 perception:
   backend: rfdetr_keypoint      # rfdetr_keypoint | ultralytics_pose
   device: auto                  # auto | mps | cuda | cpu. auto tries cuda, then mps, then cpu
-  det_threshold: 0.4            # minimum confidence for a person detection
+  det_threshold: 0.3            # minimum confidence for a person detection (spec start 0.4, tuned on dev clips)
   batch_size: 8                 # frames per model call
   min_keypoint_conf: 0.3        # a joint below this counts as not visible
   min_track_age_s: 0.25         # a track is reported only after it has existed this long
   hold_lost_frames: 3           # frames a lost track keeps its last pose (fading) before it disappears
   motion_downscale_px: 160      # frame width used when computing the motion score
-  skeleton_min_joints: 8        # joints above min_keypoint_conf for a pose to count as a skeleton (pose coverage)
+  skeleton_min_joints: 6        # joints above min_keypoint_conf for a pose to count as a skeleton (pose coverage)
   dedup_iou: 0.5                # two detections in one frame that overlap at least this much are one person; the less confident is dropped
   dedup_containment: 0.85       # also one person when the smaller box lies this much inside the larger and IoU is at least half of dedup_iou
   tracker:
