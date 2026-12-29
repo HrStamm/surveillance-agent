@@ -270,6 +270,94 @@ def probe(
     _print_with_skipped(table, skipped)
 
 
+def _relative(path: Path) -> str:
+    """Relative to the repo root where possible, so output stays narrow."""
+    root = paths.repo_root()
+    return str(path.relative_to(root) if path.is_relative_to(root) else path)
+
+
+def _px(value: float | None) -> str:
+    return "-" if value is None else f"{value:.2f}"
+
+
+@app.command()
+def perceive(
+    clips: ClipOption = None,
+    split: SplitOption = Split.DEV,
+    force: Annotated[bool, typer.Option("--force", help="Ignore the cache.")] = False,
+    debug_video: Annotated[
+        bool, typer.Option("--debug-video", help="Also write the debug video and sheet.")
+    ] = False,
+    benchmark: Annotated[
+        bool,
+        typer.Option("--benchmark", help="Time the devices on the first clip, then exit."),
+    ] = False,
+    manifest: ManifestOption = None,
+    config: ConfigOption = None,
+    sets: SetOption = None,
+) -> None:
+    """Find people and their poses in every frame."""
+    from doorwatch.perception import stage
+
+    cfg = _load_cfg(config, sets)
+    sources = _select(_load_clips(manifest), clips, split)
+    console = Console()
+    if benchmark:
+        if not sources:
+            raise typer.BadParameter("no clip selected", param_hint="--clip")
+        try:
+            result = stage.benchmark_devices(sources[0], cfg)
+        except FileNotFoundError as exc:
+            console.print(Text(str(exc), "red"), soft_wrap=True)
+            raise typer.Exit(code=1) from exc
+        table = _table("device", "fps")
+        for device, fps in result.fps.items():
+            table.add_row(device, f"{fps:.1f}")
+        console.print(table)
+        console.print(
+            f"median keypoint difference: {_px(result.median_kpt_diff_px)} px "
+            f"over {result.n_compared} joints"
+        )
+        console.print(f"chosen device: {result.chosen}")
+        console.print(Text(_relative(paths.device_benchmark_path())), soft_wrap=True)
+        return
+
+    # Short headers: the table has to fit 80 columns. Jitter is raw / smoothed, in pixels.
+    table = _table("clip", "frames", "dev", "fps", "ids", "skeleton", "jitter px", "cached")
+    skipped: list[str] = []
+    written: list[Path] = []
+    for clip in sources:
+        try:
+            summary = stage.run_perception(clip, cfg, force=force)
+            if debug_video:
+                written.append(stage.write_debug_video(clip, cfg))
+                written.append(stage.write_debug_sheet(clip, cfg))
+        except FileNotFoundError as exc:
+            skipped.append(str(exc))
+            table.add_row(Text(clip.id), *["-"] * 6, Text("missing", "red"))
+            continue
+        cached = "no"
+        if summary.detection_cached:
+            cached = "cached" if summary.tracking_cached else "detections"
+        table.add_row(
+            Text(clip.id),
+            str(summary.n_frames),
+            summary.device,
+            f"{summary.infer_fps:.1f}",
+            str(summary.n_tracks),
+            f"{summary.frames_with_skeleton}/{summary.n_frames}",
+            f"{_px(summary.jitter_raw_px)} / {_px(summary.jitter_smooth_px)}",
+            cached,
+        )
+    console.print(table)
+    for path in written:
+        console.print(Text(_relative(path)), soft_wrap=True)
+    for reason in skipped:
+        console.print(Text(reason, "red"), soft_wrap=True)
+    if skipped:
+        raise typer.Exit(code=1)
+
+
 def _print_with_skipped(table: Table, skipped: Sequence[str]) -> None:
     """Print the table, then why clips were skipped; exit 1 if any was."""
     console = Console()

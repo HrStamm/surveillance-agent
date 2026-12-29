@@ -141,3 +141,39 @@ def test_ingest_and_probe(manifest_file: Path, make_frames) -> None:
     assert "under 8 s" in probed.output and "under 720p" in probed.output
     assert (paths.vetting_dir("a") / "sheet.jpg").is_file()
     assert (paths.vetting_dir("a") / "grid.jpg").is_file()
+
+
+def test_perceive(monkeypatch: pytest.MonkeyPatch, manifest_file: Path) -> None:
+    """The stage is replaced: a clip that is not ingested is reported and gives exit code 1."""
+    from doorwatch.perception import stage
+
+    def fake(clip, cfg, *, force=False):
+        if clip.id == "b":
+            raise FileNotFoundError("run `doorwatch ingest` first")
+        return stage.PerceptionSummary(
+            clip_id=clip.id,
+            n_frames=40,
+            fps=10,
+            backend="rfdetr_keypoint",
+            model_id="fake",
+            device="cpu",
+            infer_fps=12.5,
+            stage_fps=10,
+            n_tracks=2,
+            frames_with_person=30,
+            frames_with_skeleton=29,
+            skeleton_frame_share=29 / 40,
+            jitter_raw_px=1.5,
+            jitter_smooth_px=None,
+            detection_cached=True,
+            tracking_cached=True,
+        )
+
+    monkeypatch.setattr(stage, "run_perception", fake)
+    args = ["perceive", "--manifest", str(manifest_file)]
+    ok = runner.invoke(cli.app, args)  # default split is dev
+    assert ok.exit_code == 0, ok.output
+    assert "29/40" in ok.output and "1.50 / -" in ok.output and "cached" in ok.output
+    failed = runner.invoke(cli.app, [*args, "--split", "all"])
+    assert failed.exit_code == 1, failed.output
+    assert "missing" in failed.output and "doorwatch ingest" in failed.output

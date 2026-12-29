@@ -81,6 +81,26 @@ def stage_meta_path(clip_id: str, stage: Stage, variant: str | None = None) -> P
     return cache_dir(clip_id, variant) / f"{stage.value}.meta.json"
 
 
+def detections_path(clip_id: str) -> Path:
+    return cache_dir(clip_id) / "detections.jsonl"
+
+
+def detections_meta_path(clip_id: str) -> Path:
+    return cache_dir(clip_id) / "detections.meta.json"
+
+
+def debug_dir() -> Path:
+    return outputs_dir() / "debug"
+
+
+def debug_video_path(clip_id: str) -> Path:
+    return debug_dir() / f"{clip_id}_perception.mp4"
+
+
+def debug_sheet_path(clip_id: str) -> Path:
+    return debug_dir() / f"{clip_id}_perception_sheet.jpg"
+
+
 def render_dir() -> Path:
     return outputs_dir() / "render"
 
@@ -91,6 +111,10 @@ def render_path(clip_id: str) -> Path:
 
 def eval_dir() -> Path:
     return outputs_dir() / "eval"
+
+
+def device_benchmark_path() -> Path:
+    return eval_dir() / "device_benchmark.json"
 
 
 def holdout_log_path() -> Path:

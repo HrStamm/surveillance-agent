@@ -37,3 +37,13 @@ def test_resolve(tmp_path):
     assert paths.resolve("data/raw/x.mp4") == paths.raw_dir() / "x.mp4"
     assert paths.resolve(tmp_path) == tmp_path
     assert paths.ensure_dir(tmp_path / "a" / "b").is_dir()
+
+
+def test_perception_paths():
+    cache = paths.cache_dir("clip")
+    assert paths.detections_path("clip") == cache / "detections.jsonl"
+    assert paths.detections_meta_path("clip") == cache / "detections.meta.json"
+    debug = paths.outputs_dir() / "debug"
+    assert paths.debug_video_path("clip") == debug / "clip_perception.mp4"
+    assert paths.debug_sheet_path("clip") == debug / "clip_perception_sheet.jpg"
+    assert paths.device_benchmark_path() == paths.eval_dir() / "device_benchmark.json"
