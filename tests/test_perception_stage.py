@@ -9,11 +9,12 @@ from PIL import Image
 
 from doorwatch import paths
 from doorwatch.config import apply_overrides
-from doorwatch.io import video
+from doorwatch.io import cache, video
 from doorwatch.io.ingest import run_ingest
 from doorwatch.io.manifest import ClipSource, Zones
 from doorwatch.perception import base, stage
 from doorwatch.perception.base import PoseResult
+from doorwatch.schemas import Stage
 
 N_FRAMES, FPS, WIDTH, HEIGHT = 30, 10, 320, 180
 
@@ -109,6 +110,22 @@ def test_run_cache_and_force(clip, cfg, script) -> None:
     forced = stage.run_perception(clip, stricter, backend=second, force=True)
     assert second.calls == 8
     assert not forced.detection_cached and not forced.tracking_cached
+
+
+def test_provisional_is_written_and_old_tracking_reruns(clip, cfg, script) -> None:
+    summary = stage.run_perception(clip, cfg, backend=FakeBackend(script))
+    frames = stage.load_perception(clip.id)
+    assert [p.track_id for p in frames[0].provisional] == [0]
+    assert frames[0].persons == []
+    assert summary.frames_with_person == sum(bool(f.persons) for f in frames)
+
+    meta_path = paths.stage_meta_path(clip.id, Stage.PERCEPTION)
+    meta = cache.read_json(meta_path)
+    del meta["extra"]["tracking_version"]  # as written before the field existed
+    cache.write_json(meta_path, meta)
+    again = stage.run_perception(clip, cfg, backend=FakeBackend(script))
+    assert again.detection_cached and not again.tracking_cached
+    assert cache.read_json(meta_path)["stage_hash"] == meta["stage_hash"]
 
 
 def test_explicit_device_reruns_only_when_it_differs(clip, cfg, script) -> None:

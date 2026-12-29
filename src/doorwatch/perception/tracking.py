@@ -66,6 +66,15 @@ class PoseTracker:
         self._smoother = PoseSmoother(cfg.one_euro, cfg.min_keypoint_conf, cfg.hold_lost_frames)
         self._tracks: dict[int, _Track] = {}  # by tracker id
         self._next_display_id = 1
+        self._provisional: list[Person] = []
+
+    @property
+    def last_provisional(self) -> list[Person]:
+        """Confident detections of the latest frame that are not reported yet (`track_id` 0).
+
+        For drawing only: they have no track, and are raw and unsmoothed.
+        """
+        return self._provisional
 
     def update(self, result: PoseResult, frame_idx: int) -> list[Person]:
         result = suppress_duplicates(result, self.cfg.dedup_iou, self.cfg.dedup_containment)
@@ -82,8 +91,19 @@ class PoseTracker:
             for tracker_id, src in zip(tracked.tracker_id, tracked.data["src_idx"], strict=True)
             if tracker_id != -1
         )
-        people = [self._seen(tracker_id, result, src, frame_idx) for tracker_id, src in rows]
+        people: list[Person | None] = []
+        reported: set[int] = set()  # input rows that belong to a reported person
+        for tracker_id, src in rows:
+            person = self._seen(tracker_id, result, src, frame_idx)
+            people.append(person)
+            if person is not None:
+                reported.add(src)
         people += self._held(frame_idx)
+        self._provisional = [
+            _provisional(result, i)
+            for i, conf in enumerate(result.det_conf)
+            if i not in reported and conf >= self.cfg.tracker.high_conf_det_threshold
+        ]
         return sorted((p for p in people if p is not None), key=lambda p: p.track_id)
 
     def _seen(self, tracker_id: int, result: PoseResult, src: int, frame_idx: int) -> Person | None:
@@ -123,6 +143,17 @@ class PoseTracker:
             if missed > self._tracker.maximum_frames_without_update:
                 self._smoother.drop(tracker_id)  # ByteTrack has forgotten this id
         return held
+
+
+def _provisional(result: PoseResult, row: int) -> Person:
+    kpts = _triples(result.kpts_xy[row], result.kpts_conf[row])
+    return Person(
+        track_id=0,  # display ids start at 1
+        box_xyxy=tuple(result.xyxy[row].tolist()),
+        det_conf=float(result.det_conf[row]),
+        kpts=kpts,
+        kpts_raw=kpts,
+    )
 
 
 def _triples(xy: np.ndarray, conf: np.ndarray) -> list[tuple[float, float, float]]:

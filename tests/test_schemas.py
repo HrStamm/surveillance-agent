@@ -117,6 +117,11 @@ def test_reasoner_output_rejects(change):
         ReasonerOutput.model_validate({**OUTPUT.model_dump(), **change})
 
 
+def test_frame_perception_without_provisional_loads():
+    line = '{"frame_idx": 0, "t": 0.0, "persons": [], "motion_score": 0.0}'
+    assert FramePerception.model_validate_json(line).provisional == []
+
+
 def test_reasoner_json_schema():
     schema = ReasonerOutput.model_json_schema()
     assert schema["additionalProperties"] is False

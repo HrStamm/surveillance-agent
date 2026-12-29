@@ -32,15 +32,21 @@ def _random_frame(rng: np.random.Generator) -> PoseResult:
     return _result(rng, np.hstack([top_left, top_left + (80.0, 200.0)]))
 
 
-def _run(cfg, frames: list[PoseResult]) -> list[list[str]]:
+def _run(cfg, frames: list[PoseResult]) -> list[tuple[list[str], list[str]]]:
+    """Per frame the serialised persons and provisional detections."""
     tracker = PoseTracker(cfg.perception, fps=30.0)
-    return [[p.model_dump_json() for p in tracker.update(f, i)] for i, f in enumerate(frames)]
+    out = []
+    for i, frame in enumerate(frames):
+        persons = [p.model_dump_json() for p in tracker.update(frame, i)]
+        out.append((persons, [p.model_dump_json() for p in tracker.last_provisional]))
+    return out
 
 
 def test_perception_does_not_depend_on_later_frames(cfg):
     frames = _sequence(np.random.default_rng(0))
     full = _run(cfg, frames)
-    assert any(full), "the sequence must report people for this test to mean anything"
+    persons, provisional = zip(*full, strict=True)
+    assert any(persons) and any(provisional), "both lists must occur for this test to mean anything"
     for cut in (0, 5, 9, 30, 60, 88):
         rng = np.random.default_rng(100 + cut)
         altered = frames[: cut + 1] + [_random_frame(rng) for _ in frames[cut + 1 :]]

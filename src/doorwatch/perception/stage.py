@@ -32,6 +32,9 @@ from doorwatch.schemas import FramePerception, Person, Stage
 log = logging.getLogger(__name__)
 
 _DETECTIONS = "detections"
+# Bump when the tracking step writes something different for the same config, to rerun it.
+# It is kept out of the meta hashes: `persons` is unchanged, so later stages stay valid.
+_TRACKING_VERSION = "provisional-1"
 _TILE_WIDTH = 640
 _SHEET_FRACTIONS = (0.25, 0.5, 0.75)
 _MATCH_IOU = 0.5
@@ -81,6 +84,7 @@ class PerceptionSummary(BaseModel):
     skeleton_frame_share: float
     jitter_raw_px: float | None  # None without three consecutive detections of a visible joint
     jitter_smooth_px: float | None
+    tracking_version: str | None = None
     detection_cached: bool
     tracking_cached: bool
 
@@ -221,15 +225,18 @@ def _track(
     paths.stage_meta_path(clip_id, Stage.PERCEPTION).unlink(missing_ok=True)
 
     tracker = PoseTracker(cfg.perception, fps)
-    frames = [
-        FramePerception(
-            frame_idx=d.frame_idx,
-            t=d.t,
-            persons=tracker.update(d.to_result(), d.frame_idx),
-            motion_score=d.motion_score,
+    frames: list[FramePerception] = []
+    for d in detections:
+        persons = tracker.update(d.to_result(), d.frame_idx)
+        frames.append(
+            FramePerception(
+                frame_idx=d.frame_idx,
+                t=d.t,
+                persons=persons,
+                provisional=tracker.last_provisional,
+                motion_score=d.motion_score,
+            )
         )
-        for d in detections
-    ]
     cache.write_jsonl(paths.stage_path(clip_id, Stage.PERCEPTION), frames)
 
     min_conf = cfg.perception.min_keypoint_conf
@@ -252,6 +259,7 @@ def _track(
         skeleton_frame_share=with_skeleton / len(frames) if frames else 0.0,
         jitter_raw_px=jitter_raw,
         jitter_smooth_px=jitter_smooth,
+        tracking_version=_TRACKING_VERSION,
         detection_cached=detection_cached,
         tracking_cached=False,
     )
@@ -276,12 +284,16 @@ def run_perception(
         backend = backend or make_backend(cfg.perception)
         detection = _detect(clip.id, cfg.perception, upstream, backend)
 
-    if detection_cached and cache.is_fresh(
-        clip.id,
-        Stage.PERCEPTION,
-        config_hash(cfg, Stage.PERCEPTION),
-        detection.stage_hash,
-        outputs=[paths.stage_path(clip.id, Stage.PERCEPTION)],
+    if (
+        detection_cached
+        and cache.is_fresh(
+            clip.id,
+            Stage.PERCEPTION,
+            config_hash(cfg, Stage.PERCEPTION),
+            detection.stage_hash,
+            outputs=[paths.stage_path(clip.id, Stage.PERCEPTION)],
+        )
+        and load_summary(clip.id).tracking_version == _TRACKING_VERSION
     ):
         log.debug("%s: perception is cached", clip.id)
         cached = {"detection_cached": True, "tracking_cached": True}

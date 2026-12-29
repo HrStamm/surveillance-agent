@@ -227,3 +227,24 @@ def test_duplicate_detections_do_not_switch_the_display_id(cfg):
         cfg, {"perception.dedup_iou": 1.0, "perception.dedup_containment": 1.0}
     )
     assert display_ids(disabled) == {1, 2}
+
+
+def test_provisional_until_the_age_gate_passes(cfg):
+    tracker = PoseTracker(cfg.perception, FPS)
+    low = cfg.perception.tracker.high_conf_det_threshold - 0.05
+    reported = []
+    for i in range(20):
+        box, kpts, conf = _det(0, i)
+        persons = tracker.update(_result([(box, kpts, conf), _det(1, i, low)]), i)
+        provisional = tracker.last_provisional
+        # The confident person is in exactly one of the two lists, the faint one in neither.
+        (person,) = persons + provisional
+        assert _who(person) == 0
+        if provisional:
+            assert (person.track_id, person.held) == (0, 0)
+            assert person.kpts == person.kpts_raw
+            assert np.allclose(np.array(person.kpts)[:, :2], kpts)
+            assert np.allclose(person.box_xyxy, box)
+        reported.append(bool(persons))
+    # Confirmed at frame 1, reported 8 frames later.
+    assert reported == [i >= 9 for i in range(20)]

@@ -126,6 +126,8 @@ class FramePerception(_Contract):
     t: float
     persons: list[Person]
     motion_score: float  # mean abs frame difference, 0..1
+    # detections of this frame that are not reported as a track yet; for drawing only
+    provisional: list[Person] = Field(default_factory=list)
 
 
 class CueEvent(_Contract):
