@@ -42,7 +42,8 @@ cues:
   crouch_knee_angle_deg: 120.0  # both knee angles under this count as crouching
   crouch_hip_ratio: 0.6         # or hip height above the ankles under this share of the track's largest value so far
   arm_raised_min_s: 0.3         # how long a wrist must stay above its shoulder
-  strike_speed_torso_per_s: 4.0 # wrist or ankle speed peak, in torso lengths per second
+  strike_speed_torso_per_s: 6.0 # wrist or ankle speed peak, in torso lengths per second (spec start 4.0, tuned on dev clips)
+  speed_median_frames: 3        # limb speed is the median of this many latest samples, so a one-frame pose glitch is not a strike
   strike_refractory_s: 0.3      # minimum gap between two counted strike motions
   repeated_strikes_n: 2         # strike motions needed ...
   repeated_strikes_window_s: 3.0  # ... within this many seconds
@@ -52,6 +53,7 @@ cues:
   sneak_min_speed_torso_per_s: 0.3  # how fast a crouching track must move to count as sneaking
   hands_at_lock_s: 1.5          # how long a wrist must stay inside the lock zone
   motion_trigger: 0.02          # motion score above this with no confirmed track raises motion_no_person
+  motion_min_s: 0.5             # ... once that has lasted this long (a track needs a moment to be confirmed)
   release_s: 0.5                # a cue ends only after its condition has been false this long (keeps chips from flickering)
   torso_window_s: 1.0           # torso length is the median over this much history, so one bad frame cannot blow up the scale
   body_speed_window_s: 0.5      # body speed is the net displacement over this much history

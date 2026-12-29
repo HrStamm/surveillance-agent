@@ -61,8 +61,11 @@ _CUES: dict[CueName, dict[Lang, str]] = {
     CueName.DWELL: {"da": "Bliver længe", "en": "Staying long"},
     CueName.CROUCHING: {"da": "Sidder på hug", "en": "Crouching"},
     CueName.ARM_RAISED: {"da": "Løftet arm", "en": "Arm raised"},
-    CueName.STRIKE_MOTION: {"da": "Slag eller spark", "en": "Strike motion"},
-    CueName.REPEATED_STRIKES: {"da": "Gentagne slag", "en": "Repeated strikes"},
+    CueName.STRIKE_MOTION: {"da": "Hurtig bevægelse", "en": "Fast movement"},
+    CueName.REPEATED_STRIKES: {
+        "da": "Gentagne hurtige bevægelser",
+        "en": "Repeated fast movements",
+    },
     CueName.LOOKING_AROUND: {"da": "Ser sig omkring", "en": "Looking around"},
     CueName.SNEAKING_GAIT: {"da": "Lister", "en": "Sneaking gait"},
     CueName.HANDS_AT_LOCK: {"da": "Hænder ved låsen", "en": "Hands at the lock"},

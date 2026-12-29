@@ -4,6 +4,7 @@ import random
 
 import pytest
 
+from doorwatch.config import load_config
 from doorwatch.cues import geometry as g
 from doorwatch.cues.detectors import CueEngine, active_cues_at, compute_cues
 from doorwatch.cues.features import FeatureExtractor
@@ -74,10 +75,13 @@ def seq(persons, motion=0.0, start=0) -> list[FramePerception]:
 
 @pytest.fixture
 def run(cfg):
-    def _run(frames, camera="static", entry=ENTRY, lock=LOCK, end_after=1.0) -> list[CueEvent]:
+    def _run(
+        frames, camera="static", entry=ENTRY, lock=LOCK, end_after=1.0, median=None
+    ) -> list[CueEvent]:
+        update = {} if median is None else {"speed_median_frames": median}
         return compute_cues(
             frames,
-            cfg.cues,
+            cfg.cues.model_copy(update=update),
             min_keypoint_conf=cfg.perception.min_keypoint_conf,
             camera=camera,
             entry=entry,
@@ -172,35 +176,61 @@ def test_arm_raised_needs_minimum_time(pose, run):
 
 
 def swings(pose, n, at, **kwargs):
-    """The right wrist jumps out (or back) once at each index in `at`."""
-    return [pose(wrist_dx=0.3 * (sum(i >= k for k in at) % 2), **kwargs) for i in range(n)]
+    """From each index in `at` the right wrist swings out and back for four frames."""
+
+    def dx(i):
+        return 0.3 if any(k <= i < k + 4 and (i - k) % 2 == 0 for k in at) else 0.0
+
+    return [pose(wrist_dx=dx(i), **kwargs) for i in range(n)]
 
 
 def test_strike_motion_from_wrist_swing_not_from_walking(pose, run):
     events = run(seq(swings(pose, 20, [5])))
-    assert of(events, CueName.STRIKE_MOTION) == [(0.5, True), (1.0, False)]
+    assert of(events, CueName.STRIKE_MOTION) == [(0.6, True), (1.1, False)]
     value = next(e.value for e in events if e.cue == CueName.STRIKE_MOTION and e.active)
     assert value == pytest.approx(0.3 * H / 0.1 / (0.31 * H))
     walking = run(seq([pose(50.0 + 40.0 * i) for i in range(30)]))
     assert of(walking, CueName.STRIKE_MOTION) == []
 
 
-def test_strike_refractory(pose, cfg, run):
-    # Edges at 0.5 s and 0.7 s: the second is within 0.3 s and not counted.
-    frames = seq(swings(pose, 20, [5, 7]))
-    assert starts(run(frames), CueName.STRIKE_MOTION) == 1
-    assert starts(run(frames), CueName.REPEATED_STRIKES) == 0
+@pytest.mark.parametrize("spike_at", [2, 8])  # while the window fills, and once it is full
+def test_one_frame_spike_needs_median_of_one(pose, run, spike_at):
+    # A wrist that jumps about 30 torso lengths per second for one frame and stays there.
+    frames = seq([pose()] * spike_at + [pose(wrist_dx=0.93)] * 8)
+    assert of(run(frames), CueName.STRIKE_MOTION) == []
+    assert starts(run(frames, median=1), CueName.STRIKE_MOTION) == 1
+
+
+def test_speed_window_is_cleared_after_a_long_gap(pose):
+    cfg = load_config()
+    extractor = FeatureExtractor(0.3, cfg.cues)
+    blind = pose()
+    kpts = list(blind.kpts)
+    kpts[g.R_WRIST] = (0.0, 0.0, 0.0)
+    blind = blind.model_copy(update={"kpts": kpts})
+    frames = seq(swings(pose, 8, [1]) + [blind] * 6 + [pose()] * 5)
+    speeds = [extractor.step(f)[0].limb_speed["right_wrist"] for f in frames]
+    assert speeds[5] is not None
+    assert speeds[8:17] == [None] * 9  # unseen, then refilling the window from empty
+    assert speeds[17] == 0.0
+
+
+def test_strike_refractory(pose, run):
+    # Single-sample swings at 0.5 s and 0.7 s: the second is within 0.3 s and not counted.
+    frames = seq([pose(wrist_dx=0.3 * (i in (5, 7))) for i in range(20)])
+    assert starts(run(frames, median=1), CueName.STRIKE_MOTION) == 1
+    assert starts(run(frames, median=1), CueName.REPEATED_STRIKES) == 0
 
 
 def test_repeated_strikes_only_inside_window(pose, run):
     close = run(seq(swings(pose, 60, [5, 15])))
-    assert of(close, CueName.REPEATED_STRIKES) == [(1.5, True), (4.1, False)]
+    assert of(close, CueName.REPEATED_STRIKES) == [(1.6, True), (4.2, False)]
     assert starts(run(seq(swings(pose, 60, [5, 45]))), CueName.REPEATED_STRIKES) == 0
 
 
 def test_held_poses_give_no_strikes(pose, run):
     frames = seq([pose(), pose(wrist_dx=0.3, held=1), pose(held=2), pose(wrist_dx=0.3, held=3)])
-    assert of(run(frames), CueName.STRIKE_MOTION) == []
+    assert of(run(frames, median=1), CueName.STRIKE_MOTION) == []
 
 
 def test_looking_around_needs_reversals(pose, run):
@@ -247,11 +277,13 @@ def test_track_end_closes_open_cues(pose, run):
 
 
 def test_motion_no_person(pose, run):
-    events = run(seq([None] * 5, motion=0.1) + seq([None] * 10, start=5))
-    assert of(events, CueName.MOTION_NO_PERSON) == [(0.0, True), (1.0, False)]
+    events = run(seq([None] * 10, motion=0.1) + seq([None] * 10, start=10))
+    assert of(events, CueName.MOTION_NO_PERSON) == [(0.5, True), (1.5, False)]
     assert events[0].track_id is None
     assert run(seq([pose()] * 10, motion=0.1)) == []
     assert run(seq([None] * 10, motion=0.01)) == []
+    confirmed_late = run(seq([None] * 3 + [pose()] * 20, motion=0.1))
+    assert of(confirmed_late, CueName.MOTION_NO_PERSON) == []
 
 
 # --- whole engine -----------------------------------------------------------

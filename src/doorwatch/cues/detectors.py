@@ -124,7 +124,7 @@ class CueEngine:
         )
         self._tracks: dict[int, _Track] = {}
         self._momentary: dict[tuple[CueName, int], float] = {}  # open momentary cue -> end time
-        self._motion = _Gate(0.0, cues_cfg.release_s)
+        self._motion = _Gate(cues_cfg.motion_min_s, cues_cfg.release_s)
 
     def step(self, frame: FramePerception) -> list[CueEvent]:
         """The events that become known at this frame."""

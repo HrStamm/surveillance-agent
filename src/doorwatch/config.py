@@ -67,6 +67,7 @@ class CuesConfig(_Section):
     crouch_hip_ratio: Unit
     arm_raised_min_s: Positive
     strike_speed_torso_per_s: Positive
+    speed_median_frames: PositiveInt
     strike_refractory_s: NonNegative
     repeated_strikes_n: PositiveInt
     repeated_strikes_window_s: Positive
@@ -76,6 +77,7 @@ class CuesConfig(_Section):
     sneak_min_speed_torso_per_s: NonNegative
     hands_at_lock_s: Positive
     motion_trigger: Unit
+    motion_min_s: NonNegative
     release_s: NonNegative
     torso_window_s: Positive
     body_speed_window_s: Positive

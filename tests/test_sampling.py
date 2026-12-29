@@ -91,6 +91,13 @@ def test_cue_hints(cues, expected):
     assert cue_hint_text(cues, enabled=True) == expected
 
 
+def test_movement_hints_claim_no_more_than_movement():
+    cues = [(CueName.STRIKE_MOTION, 0), (CueName.REPEATED_STRIKES, 0)]
+    assert cue_hint_text(cues, enabled=True) == (
+        "a fast arm or leg movement; repeated fast arm or leg movements"
+    )
+
+
 def test_cue_hints_cover_every_cue_and_can_be_off():
     text = cue_hint_text([(cue, 0) for cue in CueName], enabled=True)
     assert len(text.split("; ")) == len(CueName)

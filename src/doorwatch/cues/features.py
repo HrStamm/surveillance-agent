@@ -36,11 +36,18 @@ class TrackFeatures:
 
 
 @dataclass
+class _SpeedWindow:
+    samples: deque[float]
+    last_frame: int = 0  # frame index of the latest sample
+
+
+@dataclass
 class _Memory:
     prev: tuple[float, Person] | None = None  # last real (not held) pose and its time
     torso: float | None = None
     torso_history: deque[tuple[float, float]] = field(default_factory=deque)
     steps: deque[tuple[float, float, float, float]] = field(default_factory=deque)  # t, dt, dx, dy
+    speeds: dict[str, _SpeedWindow] = field(default_factory=dict)  # per limb
 
 
 def _box_centre(person: Person) -> g.Point:
@@ -63,12 +70,13 @@ class FeatureExtractor:
         self._tracks: dict[int, _Memory] = {}
 
     def step(self, frame: FramePerception) -> list[TrackFeatures]:
-        return [self._person(frame.t, person) for person in frame.persons]
+        return [self._person(frame, person) for person in frame.persons]
 
     def forget(self, track_id: int) -> None:
         self._tracks.pop(track_id, None)
 
-    def _person(self, t: float, person: Person) -> TrackFeatures:
+    def _person(self, frame: FramePerception, person: Person) -> TrackFeatures:
+        t = frame.t
         memory = self._tracks.setdefault(person.track_id, _Memory())
         conf, kpts = self._min_conf, person.kpts
         held = person.held > 0
@@ -87,7 +95,8 @@ class FeatureExtractor:
         if not held:
             if memory.prev is not None and memory.torso:
                 prev_t, prev = memory.prev
-                limb_speed, body_speed = self._speeds(memory, prev_t, prev, t, person)
+                raw, body_speed = self._speeds(memory, prev_t, prev, t, person)
+                limb_speed = self._median_speeds(memory, frame.frame_idx, raw)
             memory.prev = (t, person)
 
         foot = g.foot_point(person, conf)
@@ -114,6 +123,25 @@ class FeatureExtractor:
             wrist_in_lock=wrist_in_lock,
             held=held,
         )
+
+    def _median_speeds(
+        self, memory: _Memory, frame_idx: int, raw: dict[str, float | None]
+    ) -> dict[str, float | None]:
+        """Median of each limb's latest samples; None until there are enough of them."""
+        size = self._cfg.speed_median_frames
+        result: dict[str, float | None] = dict.fromkeys(LIMBS)
+        for name, sample in raw.items():
+            if sample is None:
+                continue
+            window = memory.speeds.setdefault(name, _SpeedWindow(deque(maxlen=size)))
+            # A joint unseen for more frames than the window holds starts over.
+            if frame_idx - window.last_frame - 1 > size:
+                window.samples.clear()
+            window.samples.append(sample)
+            window.last_frame = frame_idx
+            if len(window.samples) == size:
+                result[name] = median(window.samples)
+        return result
 
     def _speeds(
         self, memory: _Memory, prev_t: float, prev: Person, t: float, person: Person
