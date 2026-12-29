@@ -114,6 +114,7 @@ render:
   alert_flash_frames: 12        # frames the red border flash eases out over
   min_change_interval_s: 0.5    # apart from skeleton and meter nothing changes more often than this
   max_cue_chips: 5              # cue chips shown at once, newest on the left
+  zone_fill_max_area: 0.25           # an occupied entry zone is tinted only if it covers at most this share of the picture
   crf: 18                       # x264 quality of rendered videos
 
 # Ablation rows (spec section 10). Frozen before the holdout run. Row C is the

@@ -452,3 +452,50 @@ def test_zone_label_only_with_an_entry_zone(monkeypatch):
         )
         assert (image[108:125, 108:180].max() > 0) == (zones.entry is not None)
     assert labels == ["INDGANG", "ENTRY"]
+
+
+def test_candidate_frame_clears_the_no_person_text(inputs, frames, cfg):
+    person = inputs.perception[0].persons[0]
+    empty = inputs.states[0].model_copy(update={"activity": Activity.NO_PERSON})
+    states = [empty.model_copy(update={"frame_idx": i}) for i in range(N_SRC)]
+    perception = [
+        p.model_copy(update={"persons": [], "provisional": [person] if i >= 4 else []})
+        for i, p in enumerate(inputs.perception)
+    ]
+    changed = dataclasses.replace(inputs, states=states, perception=perception)
+    out = _render(changed, frames, cfg, 10)
+    first = next(j for j in range(10) if source_index(j, 30, SRC_FPS) >= 4)
+    assert out[first - 1][1]["activity"] is Activity.NO_PERSON
+    assert all(debug["activity"] is None for _, debug in out[first:])
+
+
+def _draw_zone(zone: list[tuple[float, float]], value: int = 100) -> np.ndarray:
+    overlay = VideoOverlay(trail_s=0, min_keypoint_conf=0.3, hold_lost_frames=3)
+    return overlay.draw(
+        np.full((360, 640, 3), value, np.uint8),
+        [],
+        state=State.SUSPICIOUS,
+        analysing=False,
+        t=0.0,
+        scale=1.0,
+        zones=Zones(entry=zone, lock=None),
+        active_cues=[CueName.IN_ENTRY_ZONE],
+        alert=None,
+        flash_progress=1.0,
+    )
+
+
+def test_only_a_small_zone_is_filled_and_border_lines_are_left_out():
+    small = _draw_zone([(100, 100), (300, 100), (300, 300), (100, 300)])
+    assert small[200, 200].tolist() != [100, 100, 100]
+    half = _draw_zone([(0, 180), (640, 180), (640, 360), (0, 360)])
+    assert half[270, 320].tolist() == [100, 100, 100]
+    assert half[180, 320].tolist() != [100, 100, 100]  # the line across the picture stays
+    for row, column in ((270, 1), (270, 638), (358, 320)):  # the three sides on the border
+        assert half[row, column].tolist() == [100, 100, 100]
+
+
+def test_zone_label_has_a_dark_plate_over_light_pixels():
+    image = _draw_zone([(100, 100), (300, 100), (300, 300), (100, 300)], value=255)
+    corner = image[105, 105]  # inside the 4 px padding, left of and above the letters
+    assert corner.max() < 110

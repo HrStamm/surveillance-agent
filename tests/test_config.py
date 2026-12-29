@@ -87,6 +87,7 @@ def test_spec_keys_exist_with_their_type(cfg, key, kind):
 def test_fixed_facts(cfg):
     assert cfg.render.canvas == (1080, 1350)
     assert cfg.render.fps == 30
+    assert cfg.render.zone_fill_max_area == 0.25
     assert cfg.render.lang in ("da", "en")
     assert paths.resolve(cfg.reasoner.prompt_file).is_file()
     assert cfg.reasoner.frames_per_window == 4

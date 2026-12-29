@@ -141,6 +141,7 @@ class RenderConfig(_Section):
     alert_flash_frames: NonNegativeInt
     min_change_interval_s: NonNegative
     max_cue_chips: PositiveInt
+    zone_fill_max_area: Unit
     crf: Crf
 
 

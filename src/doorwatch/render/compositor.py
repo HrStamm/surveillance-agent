@@ -75,6 +75,7 @@ class Compositor:
             min_keypoint_conf=inputs.min_keypoint_conf,
             hold_lost_frames=inputs.hold_lost_frames,
             lang=cfg.lang,
+            zone_fill_max_area=cfg.zone_fill_max_area,
         )
         self.debug: dict[str, object] = {}
         self._vignette = Vignette() if cfg.cctv_dressing and not inputs.clip.baked_overlay else None
@@ -118,9 +119,8 @@ class Compositor:
         t = j / cfg.fps
         state = inputs.states[index]
         # A candidate still being confirmed reads as analysing. Display only.
-        analysing = state.analysing or (
-            state.state is State.IDLE and bool(inputs.perception[index].provisional)
-        )
+        candidate = state.state is State.IDLE and bool(inputs.perception[index].provisional)
+        analysing = state.analysing or candidate
 
         if self._alert is None and state.state is State.ALERT:
             since = state.alert_since_t if state.alert_since_t is not None else state.t
@@ -157,8 +157,9 @@ class Compositor:
                 duration_s=inputs.n_src_frames / inputs.src_fps,
                 state=state.state,
                 analysing=analysing,
-                activity=state.activity,
-                confidence=state.confidence,
+                # "no one in view" must not stand under the analysing chip
+                activity=None if candidate else state.activity,
+                confidence=None if candidate else state.confidence,
                 risk_score=state.risk_score,
                 active_cues=tuple(state.active_cues),
                 tag=inputs.tag,

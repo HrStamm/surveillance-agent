@@ -145,9 +145,16 @@ class VideoOverlay:
     """Draws on the video region. Holds the motion trail of every visible track."""
 
     def __init__(
-        self, *, trail_s: float, min_keypoint_conf: float, hold_lost_frames: int, lang: Lang = "da"
+        self,
+        *,
+        trail_s: float,
+        min_keypoint_conf: float,
+        hold_lost_frames: int,
+        lang: Lang = "da",
+        zone_fill_max_area: float = 0.25,
     ) -> None:
         self.lang = lang
+        self.zone_fill_max_area = zone_fill_max_area
         self.trail_s = trail_s
         self.min_keypoint_conf = min_keypoint_conf
         self.hold_lost_frames = hold_lost_frames
@@ -183,6 +190,13 @@ class VideoOverlay:
                 color if CueName.IN_ENTRY_ZONE in active_cues else None,
                 ui("zone_entry", self.lang),
                 theme.BANNER_H if alert is not None else 0,
+                (
+                    origin[0],
+                    origin[1],
+                    image.shape[1] - origin[0],
+                    image.shape[0] - origin[1],
+                ),
+                self.zone_fill_max_area,
             )
         early = unreported(provisional, persons)
         self._draw_skeletons(
@@ -207,15 +221,31 @@ class VideoOverlay:
 
     @staticmethod
     def _zone(
-        image: np.ndarray, polygon: np.ndarray, fill: theme.RGB | None, label: str, top: int
+        image: np.ndarray,
+        polygon: np.ndarray,
+        fill: theme.RGB | None,
+        label: str,
+        top: int,
+        picture: tuple[int, int, int, int],
+        fill_max_area: float,
     ) -> None:
-        if fill is not None:
+        """`picture` is (x0, y0, x1, y1) of the camera picture inside `image`."""
+        x0, y0, x1, y1 = picture
+        # A large zone would tint half the picture: it keeps outline and label only.
+        if fill is not None and cv2.contourArea(polygon) <= fill_max_area * (x1 - x0) * (y1 - y0):
             mask = np.zeros(image.shape[:2], np.uint8)
             cv2.fillPoly(mask, [polygon], round(255 * theme.ZONE_FILL), cv2.LINE_AA)
             blend_mask(image, mask, fill)
         outline = np.zeros(image.shape[:2], np.uint8)
         alpha = round(255 * theme.ZONE_LINE_ALPHA)
-        cv2.polylines(outline, [polygon], True, alpha, 2, cv2.LINE_AA)
+        near = theme.ZONE_BORDER_PX
+        for a, b in zip(polygon, np.roll(polygon, -1, axis=0), strict=True):
+            along_border = any(
+                abs(int(a[axis]) - edge) <= near and abs(int(b[axis]) - edge) <= near
+                for axis, edge in ((0, x0), (0, x1), (1, y0), (1, y1))
+            )
+            if not along_border:
+                cv2.line(outline, a.tolist(), b.tolist(), alpha, 2, cv2.LINE_AA)
         blend_mask(image, outline, theme.TEXT_DIM)
         font = load_font(MONO, "Medium", theme.ZONE_LABEL_PX)
         pad = theme.ZONE_LABEL_PAD
@@ -223,6 +253,10 @@ class VideoOverlay:
         left, upper = polygon.min(axis=0)
         x = min(max(int(left) + pad, pad), image.shape[1] - width - pad)
         y = min(max(int(upper), top) + pad, image.shape[0] - height - pad)
+        edge = theme.ZONE_PLATE_PAD
+        plate = image[y - edge : y + height + edge, x - edge : x + width + edge]
+        shade = np.full(plate.shape[:2], round(255 * theme.ZONE_PLATE_ALPHA), np.uint8)
+        blend_mask(plate, shade, theme.BACKGROUND)
         blit_text(
             image,
             (x, y + height / 2),

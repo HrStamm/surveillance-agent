@@ -41,7 +41,7 @@ __all__ = [
 
 _LOCAL_BACKENDS = ("ollama", "rules")
 # Part of the render config hash: bump it when the drawing changes, so cached videos rerun.
-_RENDERER_VERSION = "review-1"
+_RENDERER_VERSION = "review-2"
 _EXPECTED_FPS = 30.0
 _TILE_W = 360
 _TILE_H = _TILE_W * theme.CANVAS_H // theme.CANVAS_W
