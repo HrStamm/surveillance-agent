@@ -102,9 +102,29 @@ def _write_eval(first: str = "ALERT", **outcomes: str) -> None:
     )
 
 
+# The tests' own storyboard: the real one names real clips and may change.
+STORYBOARD = """
+output: unused.mp4
+poster: unused.png
+fps: 30
+intro_text: null
+transition_frames: 6
+poster_after_alert_s: 0.5
+segments:
+  - {clip_id: null, end_s: 9.0, tag: "KLIP 1"}
+end_card:
+  duration_s: 2.5
+  lines:
+    - {text: "{clips} · {alerts} · {false_alarms}", when: always}
+    - {text: "Kører lokalt på {device_label}", when: local_device}
+    - {text: "Proof of concept · iscenesatte optagelser", when: staged}
+"""
+
+
 def _storyboard(tmp_path: Path, **changes) -> final_cut.FinalCutConfig:
-    fc = final_cut.load_final_cut()
-    return fc.model_copy(
+    path = tmp_path / "storyboard.yaml"
+    path.write_text(STORYBOARD, encoding="utf-8")
+    return final_cut.load_final_cut(path).model_copy(
         update={
             "output": str(tmp_path / "out" / "final.mp4"),
             "poster": str(tmp_path / "out" / "poster.png"),
@@ -189,7 +209,8 @@ def test_false_alarm_device_line_and_staged_line(tmp_path, sources, dense):
     _write_eval("NORMAL")
     fc = _storyboard(tmp_path)
 
-    summary = final_cut.build_final(dense, fc, sources)
+    unlabelled = apply_overrides(dense, {"render.device_label": None})
+    summary = final_cut.build_final(unlabelled, fc, sources)
     assert summary.false_alarms == 1
     assert summary.end_card_lines == [
         "2 klip · 1 alarm · 1 falsk alarm",
@@ -256,8 +277,6 @@ def test_intro_text_only_when_set(tmp_path, sources, dense, written):
 
 
 def test_load_final_cut_rejects_unknown_keys(tmp_path):
-    fc = final_cut.load_final_cut()
-    assert [line.when for line in fc.end_card.lines] == ["always", "local_device", "staged"]
     bad = tmp_path / "bad.yaml"
     bad.write_text("output: x\nsurprise: 1\n")
     with pytest.raises(final_cut.FinalCutError, match="could not load"):

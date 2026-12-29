@@ -775,6 +775,10 @@ def run_all(
     skip_fetch: Annotated[
         bool, typer.Option("--skip-fetch", help="Do not download missing files.")
     ] = False,
+    final_cut: Annotated[
+        Path | None,
+        typer.Option("--final-cut", help="Storyboard (default: configs/final_cut.yaml)."),
+    ] = None,
 ) -> None:
     """Rebuild everything: every stage for each clip, then the evaluation and the final cut."""
     from doorwatch.cues import stage as cues_stage
@@ -853,7 +857,7 @@ def run_all(
     storyboard: list[cut.FinalCutConfig] = []
 
     def load_step() -> str:
-        storyboard.append(cut.load_final_cut())
+        storyboard.append(cut.load_final_cut(final_cut))
         return "storyboard loaded"
 
     _step("final", "storyboard", load_step)

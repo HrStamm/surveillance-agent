@@ -417,8 +417,32 @@ def test_eval_ablation_passes_the_flag(
     assert "a note" in result.output
 
 
+@pytest.fixture
+def storyboard_file(tmp_path: Path) -> Path:
+    """No clip ids, so `all` skips the final step; independent of the real storyboard."""
+    path = tmp_path / "storyboard.yaml"
+    storyboard = {
+        "output": str(tmp_path / "final.mp4"),
+        "poster": str(tmp_path / "poster.png"),
+        "fps": 30,
+        "intro_text": None,
+        "transition_frames": 6,
+        "poster_after_alert_s": 0.5,
+        "segments": [{"clip_id": None, "end_s": 9.0, "tag": "KLIP 1"}],
+        "end_card": {"duration_s": 2.5, "lines": []},
+    }
+    path.write_text(yaml.safe_dump(storyboard))
+    return path
+
+
 @pytest.mark.parametrize(("ok", "code"), [(True, 0), (False, 1)])
-def test_final(monkeypatch: pytest.MonkeyPatch, manifest_file: Path, ok: bool, code: int) -> None:
+def test_final(
+    monkeypatch: pytest.MonkeyPatch,
+    manifest_file: Path,
+    storyboard_file: Path,
+    ok: bool,
+    code: int,
+) -> None:
     from doorwatch.render import final_cut, stage
 
     seen: list = []
@@ -454,7 +478,7 @@ def test_final(monkeypatch: pytest.MonkeyPatch, manifest_file: Path, ok: bool, c
         )
 
     monkeypatch.setattr(final_cut, "build_final", fake)
-    args = ["final", "--manifest", str(manifest_file)]
+    args = ["final", "--manifest", str(manifest_file), "--final-cut", str(storyboard_file)]
     result = runner.invoke(cli.app, args)
     assert result.exit_code == code, result.output
     assert "2 klip [x]" in result.output and "warning: careful" in result.output
@@ -462,14 +486,17 @@ def test_final(monkeypatch: pytest.MonkeyPatch, manifest_file: Path, ok: bool, c
     assert seen == [(["a", "b"], None), (["a", "b"], paths.stills_dir())]
 
 
-def test_final_refused(monkeypatch: pytest.MonkeyPatch, manifest_file: Path) -> None:
+def test_final_refused(
+    monkeypatch: pytest.MonkeyPatch, manifest_file: Path, storyboard_file: Path
+) -> None:
     from doorwatch.render import final_cut
 
     def fake(*args, **kwargs):
         raise final_cut.FinalCutError("segment 1 has no clip_id")
 
     monkeypatch.setattr(final_cut, "build_final", fake)
-    result = runner.invoke(cli.app, ["final", "--manifest", str(manifest_file)])
+    args = ["final", "--manifest", str(manifest_file), "--final-cut", str(storyboard_file)]
+    result = runner.invoke(cli.app, args)
     assert result.exit_code == 1 and "segment 1 has no clip_id" in result.output
 
 
@@ -485,7 +512,7 @@ def every_stage(monkeypatch: pytest.MonkeyPatch) -> list[tuple[str, str]]:
     from doorwatch.perception import stage as perception_stage
     from doorwatch.reasoning import base
     from doorwatch.reasoning import stage as reasoning_stage
-    from doorwatch.render import final_cut, stage
+    from doorwatch.render import stage
     from doorwatch.schemas import State
 
     calls: list[tuple[str, str]] = []
@@ -529,16 +556,18 @@ def every_stage(monkeypatch: pytest.MonkeyPatch) -> list[tuple[str, str]]:
     monkeypatch.setattr(stage, "verify_video", lambda path: SimpleNamespace(ok=True))
     monkeypatch.setattr(metrics, "evaluate", lambda manifest, cfg: calls.append(("eval", "-")))
     monkeypatch.setattr(report, "write_all", lambda *a: [paths.eval_json_path()])
-    storyboard = final_cut.load_final_cut()
-    monkeypatch.setattr(final_cut, "load_final_cut", lambda path=None: storyboard)
     return calls
 
 
 _STAGES = ["fetch", "ingest", "perceive", "cues", "reason", "fuse", "render"]
 
 
-def test_all(every_stage: list, manifest_file: Path) -> None:
-    result = runner.invoke(cli.app, ["all", "--manifest", str(manifest_file)])
+def _all_args(manifest_file: Path, storyboard_file: Path) -> list[str]:
+    return ["all", "--manifest", str(manifest_file), "--final-cut", str(storyboard_file)]
+
+
+def test_all(every_stage: list, manifest_file: Path, storyboard_file: Path) -> None:
+    result = runner.invoke(cli.app, _all_args(manifest_file, storyboard_file))
     assert result.exit_code == 0, result.output
     expected = [(name, "a") for name in _STAGES]
     expected.insert(4, ("warm_up", "-"))
@@ -547,8 +576,8 @@ def test_all(every_stage: list, manifest_file: Path) -> None:
     assert "final: skipped" in result.output and "render a: done" in result.output
 
 
-def test_all_holdout_run(every_stage: list, manifest_file: Path) -> None:
-    args = ["all", "--manifest", str(manifest_file), "--holdout-run", "--skip-fetch"]
+def test_all_holdout_run(every_stage: list, manifest_file: Path, storyboard_file: Path) -> None:
+    args = [*_all_args(manifest_file, storyboard_file), "--holdout-run", "--skip-fetch"]
     result = runner.invoke(cli.app, args)
     assert result.exit_code == 0, result.output
     stages = [name for name, _ in every_stage]
@@ -559,7 +588,10 @@ def test_all_holdout_run(every_stage: list, manifest_file: Path) -> None:
 
 
 def test_all_stops_at_the_first_failure(
-    every_stage: list, monkeypatch: pytest.MonkeyPatch, manifest_file: Path
+    every_stage: list,
+    monkeypatch: pytest.MonkeyPatch,
+    manifest_file: Path,
+    storyboard_file: Path,
 ) -> None:
     from doorwatch.cues import stage as cues_stage
 
@@ -567,7 +599,28 @@ def test_all_stops_at_the_first_failure(
         raise FileNotFoundError("run `doorwatch perceive` first")
 
     monkeypatch.setattr(cues_stage, "run_cues", broken)
-    result = runner.invoke(cli.app, ["all", "--manifest", str(manifest_file)])
+    result = runner.invoke(cli.app, _all_args(manifest_file, storyboard_file))
     assert result.exit_code == 1, result.output
     assert "cues a: FAILED: run `doorwatch perceive` first" in result.output
     assert [name for name, _ in every_stage] == ["fetch", "ingest", "perceive"]
+
+
+def test_all_passes_the_storyboard_on(
+    every_stage: list,
+    monkeypatch: pytest.MonkeyPatch,
+    manifest_file: Path,
+    storyboard_file: Path,
+) -> None:
+    from doorwatch.render import final_cut
+
+    seen: list[Path | None] = []
+    load = final_cut.load_final_cut
+
+    def spy(path=None):
+        seen.append(path)
+        return load(path)
+
+    monkeypatch.setattr(final_cut, "load_final_cut", spy)
+    result = runner.invoke(cli.app, _all_args(manifest_file, storyboard_file))
+    assert result.exit_code == 0, result.output
+    assert seen == [storyboard_file]
