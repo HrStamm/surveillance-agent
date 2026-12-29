@@ -92,12 +92,12 @@ class FusionMachine:
             t=t,
             state=self._state,
             activity=shown.output.activity if shown else None,
-            confidence=shown.output.confidence if shown else None,
+            confidence=shown.output.confidence if shown and shown.attempts else None,
             risk_score=self._risk,
             active_cues=active,
             visible_cues=list(shown.output.visible_cues) if shown else [],
             alert_since_t=self._alert_since_t,
-            analysing=self._present and self._state is not State.ALERT and shown is None,
+            analysing=self._analysing(shown),
             first_person_t=self._first_person_t,
             n_persons=len(frame.persons),
         )
@@ -228,6 +228,14 @@ class FusionMachine:
         if self._present and newest.t_end < self._episode_start - _EPS:
             return None
         return newest
+
+    def _analysing(self, shown: WindowDecision | None) -> bool:
+        """Still NORMAL with nothing to show yet, or with an escalation awaiting confirmation."""
+        return (
+            self._present
+            and self._state is State.NORMAL
+            and (shown is None or shown.risk in _SUSPICIOUS_RISKS)
+        )
 
     def _active_names(self) -> list[CueName]:
         return list(dict.fromkeys(cue for cue, _ in reversed(self._cues)))

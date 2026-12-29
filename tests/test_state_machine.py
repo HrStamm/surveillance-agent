@@ -110,6 +110,26 @@ def test_two_suspicious_votes(run, decide):
     assert max_state(run([decide(2.0, "suspicious")])) is State.NORMAL
     states = run([decide(2.0, "suspicious"), decide(3.0, "suspicious")])
     assert first_time(states, State.SUSPICIOUS) == 3.0
+    pending, confirmed = _at(states, 2.0), _at(states, 3.0)
+    assert (pending.state, pending.analysing) == (State.NORMAL, True)
+    assert pending.activity is Activity.LOITERING
+    assert (confirmed.state, confirmed.analysing) == (State.SUSPICIOUS, False)
+
+
+def test_normal_decision_ends_analysing(run, decide):
+    state = run([decide(2.0, "normal")])[-1]
+    assert (state.state, state.analysing) == (State.NORMAL, False)
+
+
+def test_cue_only_suspicious_is_not_analysing(run):
+    state = run(events=[_cue(2.0, CueName.REPEATED_STRIKES)])[-1]
+    assert (state.state, state.analysing, state.activity) == (State.SUSPICIOUS, False, None)
+
+
+def test_rule_decision_has_no_confidence(run, decide):
+    rule = decide(1.0, "no_person", 1.0, backend="rule").model_copy(update={"attempts": 0})
+    state = run([rule], frames=_empty(0, 60))[-1]
+    assert (state.activity, state.confidence) == (Activity.NO_PERSON, None)
 
 
 @pytest.mark.parametrize(("cue_t", "decision_t", "expected"), [(1.0, 3.0, 3.0), (4.0, 2.0, 4.0)])
