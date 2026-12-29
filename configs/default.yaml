@@ -91,6 +91,8 @@ fusion:
   risk_target_break_in: 1.0     # meter target for a break-in decision
   risk_cue_bonus: 0.1           # added per active supporting cue
   risk_alert_floor: 0.9         # the meter never drops below this once ALERT has latched
+  risk_band_normal_max: 0.33    # the meter stays at or under this while the state is IDLE or NORMAL
+  risk_band_suspicious_max: 0.66  # and at or under this while the state is SUSPICIOUS, so the meter never contradicts the state
 
 render:
   lang: da                      # da | en

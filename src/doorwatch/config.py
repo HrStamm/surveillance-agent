@@ -117,6 +117,8 @@ class FusionConfig(_Section):
     risk_target_break_in: Unit
     risk_cue_bonus: Unit
     risk_alert_floor: Unit
+    risk_band_normal_max: Unit
+    risk_band_suspicious_max: Unit
 
 
 class RenderConfig(_Section):

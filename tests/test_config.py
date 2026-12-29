@@ -36,6 +36,8 @@ from doorwatch.schemas import Stage
         ("fusion.alert_conf", 0.60),
         ("fusion.alert_conf_single", 0.80),
         ("fusion.risk_ema_tau_s", 0.6),
+        ("fusion.risk_band_normal_max", 0.33),
+        ("fusion.risk_band_suspicious_max", 0.66),
         ("render.canvas", (1080, 1350)),
         ("render.fps", 30),
         ("render.device_label", None),
